@@ -1,0 +1,2421 @@
+<!--
+  SP-1200 MIDI Disk — a disk drive for the E-mu SP-1200 over MIDI, in the browser.
+  Copyright (C) 2026 Kris O'Sullivan
+
+  This program is free software: you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation, either version 3 of the License, or
+  (at your option) any later version.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+  Source and licence: https://github.com/SirKrisBo/SP-1200-MIDI-Disk
+
+  The SP-1200, its operating system and its disk format are E-mu Systems' work; SP-1200 and E-mu are trademarks of their
+  respective owners. This page holds none of E-mu's code or data: it reads disks that carry E-mu's OS, disregards the OS
+  blocks, and saves data only.
+
+  Not affiliated with E-mu Systems.
+-->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="SP-1200 MIDI Disk: a disk drive in the browser for the SP-1200's MIDI medium (Disk, 2 = MIDI).">
+<title>SP-1200 MIDI Disk</title>
+<!--
+  SP-1200 MIDI Disk, page version 1.0 (Session 1.119, 2026-12-07; Session 1.120, the same day, before publishing: the
+  import of SP-12 files, no PROTECT / SP-12 BOOT keys, LOG in Set-up, no footer; Session 1.121, the same day, before
+  publishing: Software Rev 1.3 only (owner, RFI-125: the boot-menu service of 1.120 removed; an unmodified SP-1200 uses
+  the SP-12 MIDI Disk page), SAVE as HFE (a data disk, no OS)). One self-contained
+  file: no libraries, no fonts or anything else from the internet; works from file:// and from GitHub Pages. Web MIDI:
+  Chrome / Edge.
+  The SP-12 MIDI Disk page (page 1.8) in an SP-1200 colourway: the same layout, status screen, keys, lamps and log; the
+  colours and labels are the SP-1200's (owner, 2026-12-06 / 07). Built by work/midi_disk_1200/build_page_sp1200_1_120.py
+  from index_sp1200_src.html, the SP-12 page's style (its colours changed, nothing else) and its drive-core, file-core
+  and file1200 blocks (copied byte for byte).
+  Script blocks:
+    drive-core    the SP-12 page's protocol engine, byte for byte the same block as the SP-12 project's test page (checked
+                  by the tests); here it lends pack / unpack and hex to drive1200
+    file-core     the SP-12 page's SP-12 file reader (.sp12, .SPLB12 / .SPLQ12, .SP12, .SQ12), for the import
+    lcd1200       every text the 16 x 2 status screen can show; each line at most 16 characters (checked by the tests)
+    drive1200     the SP-1200 drive: answers the tagged status, 7-bit flag on 07h, 04h / 05h slices of the 573,440-byte
+                  disk image, 06h held until its matching 03h; a status without the tag gets no answer (Session 1.121)
+    file1200      the SP-12 page's block: the disk files (SP1200DK read and written, headerless and HFE images read), the
+                  disk turned into SP-12 files (toSp12) and SP-12 files imported into the disk (importSeq / importSnd)
+    hfe1200       the HFE writer (Session 1.121): the disk written into a blank formatted SP-1200 disk's HFE layout, for
+                  SAVE's "HFE (data disk, no OS)"; the port of SP1200/work/hfe_write_1_121.py (same bytes: the tests)
+    catalog1200   what a disk holds, read as the SP-1200's Catalog Sequences and Catalog Sounds read it
+    page          the panel: MIDI ports, keys, lamps, the disk and browser storage, catalog, log
+-->
+<style>
+:root {
+  --case: #4a4c51; --face: #dcdacf; --sec: #646b76; --sec-line: #ecebe4;
+  --rule: #2fb0e4; --rule-fine: #f3f2ec; --title: #2b2d31; --brand: #3b3f46;
+  --legend: #f5f5f0; --menu-rule: #aeb3ba; --dim: #c9cdd2;
+  --key-edge: #3a3d43; --key-edge-line: #2a2c30; --cyan: #1689b8; --keyface: #efe9d6; --red: #e5484d; --pad: #3a3b3e;
+  --led-off: #713043; --led-off-line: #572c3c;
+  --bezel: #45484e; --bezel-line: #8a8f96; --rim: #1c1f1d; --rim-line: #2b2e31;
+  --lcd: #a2b290; --lcd-ink: #263e2d; --lcd-cell: rgba(139, 159, 124, .34);
+  --page: #e6e8e9; --page-ink: #283a43; --page-muted: #61727a; --focus: #008eb5;
+  --sans: Arial, Helvetica, "Liberation Sans", sans-serif;
+  --serif: Georgia, "Times New Roman", "Noto Serif", serif;
+  --mono: "Courier New", Consolas, "Liberation Mono", "Noto Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --page: #15181c; --page-ink: #d3dade; --page-muted: #94a3ab; }
+}
+:root[data-theme="dark"] { --page: #15181c; --page-ink: #d3dade; --page-muted: #94a3ab; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--page); color: var(--page-ink); font: 14px/1.45 "Segoe UI", Arial, sans-serif; }
+.wrap { width: 100%; max-width: 1320px; margin: 0 auto; padding: 22px 24px 28px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------------------------------------------------------------- the case and the face */
+.case { background: var(--case); border-radius: 24px; padding: 18px; }
+.face { background: var(--face); border-radius: 20px; padding: 18px 22px 24px; }
+.brand { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 22px; margin: 0 2px 16px; }
+.brand h1 { margin: 0; color: var(--brand); line-height: 1; white-space: nowrap; }
+.brand .model { font: 800 46px/1 var(--sans); letter-spacing: -.07em; }
+.brand .subtitle { font: 700 22px/1 var(--sans); letter-spacing: -.02em; margin-left: 6px; }
+
+/* ---------------------------------------------------------------- sections: slate body, light grey cap, cyan rule */
+/* three sections side by side only where Set-up's 4 keys and Disk's 5 keys fit on one line (page 1.3) */
+.strip { display: grid; grid-template-columns: minmax(392px, 1fr) minmax(332px, 1.1fr) minmax(300px, 1.2fr); gap: 16px; align-items: stretch; }
+/* (page 1.4: Set-up holds five keys now, CONNECT SOUND SEQ V2.6 LOCK HELP: its column at least 340 px, so the row stays on one
+   line from 1181 px, where the three sections first stand side by side. Page 1.7: six keys with ROM SND, the column at least
+   392 px, the three sections side by side from 1200 px; narrower, the six keys shrink evenly (.setup-keys below) and stay on
+   one line) */
+.sec { background: var(--sec); border: 2px solid var(--sec-line); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; }
+.sec-cap { position: relative; height: 44px; background: var(--face); flex: none; }
+.sec-cap::before { content: ""; position: absolute; left: 2px; right: 2px; top: 35px; border-top: 1.2px solid var(--rule); }
+.sec-cap::after { content: ""; position: absolute; left: 2px; right: 2px; top: 40px; border-top: 1px solid var(--rule-fine); }
+.sec-cap h2 { position: absolute; z-index: 1; left: 16px; top: 13px; margin: 0; font: 400 26px/26px var(--serif); color: var(--title);
+  text-shadow: 3px 0 var(--face), -3px 0 var(--face), 0 3px var(--face), 0 -3px var(--face),
+               2px 2px var(--face), -2px -2px var(--face), 2px -2px var(--face), -2px 2px var(--face); }
+.sec-body { padding: 14px 16px 16px; color: var(--legend); flex: 1; }
+/* a panel that opens (Catalog and its step views, Log, Help) closes with a plain x in its cap's top right corner (owner,
+   2026-11-14): no key body, no text, the title's colour, a 44 x 44 px tap area; a round tint when hovered (desktop) or
+   pressed. The same in every panel. Escape closes none of them. Page 1.5 (owner, 2026-11-15): centred vertically in the
+   grey cap band (44 px high: its centre 22 px below the band's top, on phones too), no longer on the title's line. */
+.sec-cap .cap-x { position: absolute; z-index: 2; right: 4px; top: 0; width: 44px; height: 44px; margin: 0; padding: 0; border: 0;
+  background: none; color: var(--title); display: flex; align-items: center; justify-content: center; cursor: pointer;
+  appearance: none; -webkit-appearance: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.sec-cap .cap-x .xb { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; }
+.sec-cap .cap-x svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+@media (hover: hover) { .sec-cap .cap-x:hover .xb { background: rgba(39, 45, 57, .14); } }
+.sec-cap .cap-x:active .xb { background: rgba(39, 45, 57, .28); }
+.sec-cap .cap-x:focus-visible { outline: none; }
+.sec-cap .cap-x:focus-visible .xb { box-shadow: 0 0 0 2px var(--title); }
+.sec-wide { margin-top: 16px; }
+
+/* ---------------------------------------------------------------- keys and lamps */
+/* Every key row: the same key width and gap, caps on one line (labels and states hang below the cap and never move it;
+   a label wider than its key overflows evenly on both sides), lamps centred over their caps (page 1.3). */
+:root { --kw: 56px; --kg: 4px; }
+.keys { display: flex; flex-wrap: wrap; gap: 10px var(--kg); align-items: flex-start; justify-content: flex-start; }
+.key { appearance: none; -webkit-appearance: none; background: none; border: 0; margin: 0; padding: 0 0 2px; width: var(--kw); min-width: 0; flex: none;
+  display: inline-flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; color: var(--legend); overflow: visible;
+  font: 700 11px/1.15 var(--sans); letter-spacing: .03em; text-transform: uppercase; text-align: center; touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent; border-radius: 4px; }
+.key > span:last-child { white-space: nowrap; }
+.key .lamp-slot { height: 16px; display: flex; align-items: center; }
+.key .kc { display: block; width: 48px; height: 48px; padding: 5px; background: var(--key-edge); border: 1px solid var(--key-edge-line); border-radius: 1px; }
+.key .kc::after { content: ""; display: block; width: 100%; height: 100%; background: var(--keyface); }
+.key.red .kc::after { background: var(--red); }
+.key:active .kc::after, .key.is-pressed .kc::after { filter: brightness(.76); }
+.key:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+.key:disabled { opacity: .42; cursor: default; }
+.key .state { display: block; font-weight: 400; letter-spacing: .02em; color: var(--dim); }
+.key .arw { font-size: 17px; line-height: 13px; letter-spacing: 0; }
+.key .long { font-size: 10px; letter-spacing: 0; }   /* (page 1.4: DOWNLOAD, V2.6 LOCK: inside their 56 px keys) */
+.led { display: inline-block; width: 16px; height: 16px; border-radius: 50%; background: var(--led-off); border: 1.5px solid var(--led-off-line); flex: none; }
+.led.on { background: radial-gradient(circle at 40% 35%, #ffc2c9 0 16%, #ff2a44 48%, #c3122b 100%); border-color: #ff6175;
+  box-shadow: 0 0 7px 2px rgba(255, 42, 68, .75); }
+.led.blank { visibility: hidden; }
+/* Set-up's six keys (page 1.7: CONNECT SOUND SEQ V2.6 LOCK ROM SND HELP) on one line at every width: six columns as wide as
+   the other key rows' keys where there is room, shrinking evenly where there is not (a phone: 44 px each at 360 px, the
+   smallest tap target the page uses), the caps square and centred; on a phone every Set-up label 10 px */
+.setup-keys { display: grid; grid-template-columns: repeat(6, minmax(0, var(--kw))); column-gap: var(--kg); justify-content: start; }
+.setup-keys .key { width: auto; }
+.setup-keys .key .kc { width: min(48px, 100%); height: auto; aspect-ratio: 1 / 1; }
+
+/* ---------------------------------------------------------------- set-up */
+.ports { display: grid; gap: 12px; margin-top: 16px; }
+.port label { display: block; font: 700 10.5px/1.3 var(--sans); letter-spacing: .04em; text-transform: uppercase; margin-bottom: 5px; }
+.port label span { font-weight: 400; color: var(--dim); text-transform: none; letter-spacing: .01em; }
+.port select { display: block; width: 100%; min-width: 0; min-height: 44px; font: 14px var(--sans); color: var(--legend); background: var(--key-edge);
+  border: 1px solid var(--menu-rule); border-radius: 3px; padding: 8px 10px; }
+.port select:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+.port select:disabled { opacity: .55; }
+
+/* ---------------------------------------------------------------- disk: the SP-12's own menu, as printed on the panel */
+.menu { margin-top: 16px; }
+.menu-head { margin: 0 0 4px; font: 700 10.5px/1.4 var(--sans); letter-spacing: .03em; text-transform: uppercase; color: var(--legend); }
+.menu-list { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 16px; }
+.menu-list li { break-inside: avoid; font: 700 10.5px/1 var(--sans); letter-spacing: .02em; padding: 4px 0 3px; border-bottom: .7px solid var(--menu-rule); }
+.menu-list b { display: inline-block; width: 1.3em; }
+.disk-note { margin: 10px 0 0; text-align: center; font: 400 12px/1.4 var(--sans); }
+
+/* ---------------------------------------------------------------- the status display */
+.lcd-wrap { container-type: inline-size; width: 100%; max-width: 470px; margin: 4px auto 0; }
+.bezel { background: var(--bezel); border: 3px solid var(--bezel-line); padding: 11px; }
+.rim { background: var(--rim); border: 2px solid var(--rim-line); padding: 5px; }
+.lcd { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 1px; padding: 4px; background: var(--lcd); color: var(--lcd-ink); }
+.lcd span { display: block; text-align: center; white-space: pre; overflow: hidden; background: var(--lcd-cell);
+  font: 700 18px/1.25 var(--mono); }
+@container (min-width: 120px) { .lcd span { font-size: calc((100cqw - 66px) / 16 * 1.22); } }
+/* page 1.5: on a phone, while the catalog or a step view is open, the status screen pinned at the top of the screen once the
+   real one has scrolled away (compact: no bezel, the same 16 x 2 text); the edit dock then sticks below it */
+.pin-lcd { position: fixed; z-index: 20; top: 0; left: 0; right: 0; padding: 4px 10px; background: var(--bezel);
+  border-bottom: 2px solid var(--bezel-line); box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+.pin-lcd .rim { max-width: 420px; margin: 0 auto; padding: 3px; }
+.pin-lcd .lcd { padding: 2px; }
+.pin-lcd .lcd span { font-size: 16px; line-height: 1.2; }
+body.lcd-pinned .dock { top: var(--pin-h, 52px); }
+body.lcd-pinned #catalog { scroll-margin-top: var(--pin-h, 52px); }
+.status-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; margin: 14px 0 0; font: 700 10.5px/1.3 var(--sans); letter-spacing: .04em; text-transform: uppercase; }
+.status-foot span { display: inline-flex; align-items: center; gap: 7px; }
+
+/* ---------------------------------------------------------------- catalog */
+.cat-sum { margin: 0 0 12px; font: 400 13px/1.5 var(--sans); }
+.cat-sum b { font-weight: 700; }
+.pads { display: grid; grid-template-columns: 22px repeat(8, minmax(0, 1fr)); gap: 6px; max-width: 760px; }
+.pads .pb { align-self: center; font: 700 13px var(--sans); text-align: center; }
+.pad { background: var(--key-edge); border: 1px solid var(--key-edge-line); border-radius: 1px; padding: 3px; margin: 0; min-width: 0; }
+.pad div { background: #474b52; min-height: 46px; display: flex; flex-direction: column; justify-content: center; align-items: center; color: #a7acb3; font: 700 13px/1.15 var(--sans); }
+.pad.on div { background: var(--pad); color: var(--legend); }
+.pad.on small { color: #9fe0f2; }
+.pad small { font: 400 11px/1.2 var(--sans); }
+.pad.nodata div { outline: 1px dashed #e7a3ad; outline-offset: -4px; }
+button.pad { appearance: none; -webkit-appearance: none; display: block; width: 100%; font: inherit; color: inherit; cursor: pointer;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button.pad:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+button.pad:active:not(:disabled) div { filter: brightness(.8); }
+button.pad:disabled { opacity: .42; cursor: default; }
+.pad.playing div { background: var(--cyan); color: #ffffff; }
+.pad.playing small { color: #ffffff; }
+.play-row { margin: 14px 0 0; }
+.grid100 { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; max-width: 420px; }
+.grid100 span { text-align: center; font: 700 11px/26px var(--sans); background: #474b52; color: #a7acb3; border-radius: 1px; }
+.grid100 span.on { background: var(--cyan); color: #ffffff; }
+.seq-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 420px)); gap: 18px 28px; }
+.seq-cols h3, .cat-h3 { margin: 0 0 8px; font: 700 11px var(--sans); letter-spacing: .05em; text-transform: uppercase; }
+.warn { color: #ffd0d6; }
+/* segments and songs: a cell with data is a key (tap = choose it); the chosen one is outlined, the one playing red */
+.grid100 button.cell { appearance: none; -webkit-appearance: none; border: 0; margin: 0; padding: 0; min-width: 0; cursor: pointer;
+  font: 700 11px/26px var(--sans); background: var(--cyan); color: #ffffff; border-radius: 1px; touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent; }
+.grid100 button.cell.empty { background: #474b52; color: #a7acb3; }
+.grid100.copying button.cell.empty { box-shadow: 0 0 0 1px #aeb3ba inset; color: #e4e6e8; }
+.grid100 button.cell:focus-visible { outline: 2px solid #ffffff; outline-offset: 1px; }
+.grid100 .cell.sel { box-shadow: 0 0 0 2px #ffffff inset, 0 0 0 1px #2a2c30; }
+.grid100 .cell.playing { background: var(--red); }
+.play-row .key:disabled .kc::after { filter: none; }
+/* RUN / STOP (owner, 2026-11-14): the SP-12's big dark key, as on the owner's emulator panel (58 x 62 there against 42 x 42
+   for the cyan keys, face #303643), at this page's scale: a 66 x 70 px cap, its lamp above it (lit while anything plays).
+   In a row with it every cap shares its centre line (the smaller caps get equal space above and below), the lamps sit on
+   one line above (blank lamp places on the other keys) and the labels on one line below. */
+.key.big { width: calc(var(--kw) + 18px); }
+.key.big .kc { width: 66px; height: 70px; }
+.key.big .kc::after { background: var(--pad); }
+.keys.has-big .key:not(.big) .kc { margin: 11px 0; }
+/* TAP, RUN / STOP (and EDIT) and the keys beside them: two rows side by side where they fit, the second below the first on
+   a narrow screen (no row of 5 keys wraps); the row beside the big keys keeps their lamp line, centre line and labels.
+   Page 1.5 (owner, 2026-11-15): no wider gap between the groups: the same gap as between the keys of a row, so every pair of
+   neighbouring keys on a line is the same distance apart (big and small keys alike: each cap sits in its key with the same
+   margin) */
+.key-group { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px var(--kg); }
+.key-group > .keys { margin: 0; }
+/* the catalog's keys: first, directly under its cap (owner, 2026-11-14), the grids or pads below them */
+.cat-keys { margin: 0 0 18px; }
+.cat-keys > .play-row { margin: 14px 0 0; }
+/* the step view: a grid drawn on a canvas that scrolls sideways inside its own box */
+.view-keys { margin: 0 0 12px; }
+.view-keys + .play-row { margin: 0 0 12px; }
+.key-group.view-keys { margin: 0 0 12px; }
+/* the edit dock (page 1.3): the edit screen and the edit keys, kept on screen while the page scrolls */
+#catalog { overflow: clip; }
+.dock { position: sticky; top: 0; z-index: 3; background: var(--sec); margin: 0 -2px 10px; padding: 8px 2px 10px; border-bottom: 1px solid var(--menu-rule); }
+.dock .keys + .keys { margin-top: 10px; }
+.dock .lcd-wrap { max-width: 330px; margin: 0 0 10px; }
+.dock .bezel { padding: 6px; border-width: 2px; }
+.dock .rim { padding: 3px; }
+/* the grid box: one bank (8 rows) high, scrolling up / down and sideways (owner, 2026-11-14) */
+.sv-box { position: relative; width: 100%; overflow: auto; background: #26292e; border: 1px solid var(--menu-rule);
+  border-radius: 2px; touch-action: pan-x pan-y; overscroll-behavior-x: contain; scrollbar-color: #7d94a3 #1c1e22; }
+.sv-inner { position: relative; }
+.sv-canvas { position: sticky; left: 0; top: 0; display: block; cursor: pointer; -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none; }
+.sv-canvas.dragging { cursor: grabbing; }
+/* the edit screen: the field under the cursor keys has a flashing underscore (the display's cursor line); after ENTER
+   the field itself flashes */
+.lcd span.cu, .lcd span.fl { position: relative; }
+.lcd span.cu::after { content: ""; position: absolute; left: 10%; right: 10%; bottom: 5%; height: 10%; background: currentColor;
+  animation: lcd-blink 1s steps(1, end) infinite; }
+.lcd span.fl { animation: lcd-flash 1s steps(1, end) infinite; }
+@keyframes lcd-blink { 50% { opacity: 0; } }
+@keyframes lcd-flash { 50% { color: transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  .lcd span.cu::after { animation: none; }
+  .lcd span.fl { animation: none; background: var(--lcd-ink); color: var(--lcd); }
+}
+/* the song view: one step per row, LCD style */
+.song-list { max-height: min(62vh, 600px); overflow-y: auto; background: var(--lcd); border: 3px solid var(--bezel-line); outline: 5px solid var(--rim);
+  outline-offset: 0; max-width: 520px; margin: 2px 5px 6px; }
+.song-list .step, .song-list .shead { display: flex; align-items: center; width: 100%; min-height: 38px; margin: 0; padding: 0 12px; border: 0;
+  border-bottom: 1px solid rgba(38, 62, 45, .22); background: transparent; color: var(--lcd-ink); text-align: left;
+  font: 700 16px/1.2 var(--mono); white-space: pre; }
+.song-list button.step, .song-list button.shead { appearance: none; -webkit-appearance: none; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.song-list button.step:focus-visible, .song-list button.shead:focus-visible { outline: 2px solid var(--lcd-ink); outline-offset: -3px; }
+.song-list .step.playing { background: var(--lcd-ink); color: var(--lcd); }
+.song-list .shead { border-bottom: 2px solid rgba(38, 62, 45, .55); }
+.song-list .step.sel, .song-list .shead.sel { box-shadow: 0 0 0 3px var(--lcd-ink) inset; }
+.song-list .step.playing.sel { box-shadow: 0 0 0 3px var(--lcd) inset; }
+.lcd svg { display: inline-block; width: .6em; height: .96em; vertical-align: -.1em; fill: currentColor; shape-rendering: crispEdges; }
+.lcd.tap { cursor: pointer; }
+.tempo-in { display: block; width: 100%; max-width: 220px; margin: 0 0 4px; min-height: 48px; padding: 6px 12px; font: 700 26px var(--mono);
+  color: var(--lcd-ink); background: var(--lcd); border: 3px solid var(--bezel-line); border-radius: 0; }
+
+/* the sound catalog's tools (page 1.4): the chosen pad outlined; the pads chosen for DOWNLOAD / DELETE ringed red with a red
+   dot; a pad being dragged dashed, where it would land white (red where it cannot); files dragged over the catalog */
+.pads [data-n] { position: relative; }
+.pad.chosen { box-shadow: 0 0 0 2px #ffffff; }
+.pad.picked div { box-shadow: 0 0 0 3px var(--red) inset; }
+.pad.picked::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--red);
+  box-shadow: 0 0 0 1.5px #ffffff; pointer-events: none; }
+button.pad.pad-play { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.pad.drag-src { opacity: .55; outline: 2px dashed #ffffff; outline-offset: 1px; }
+.pad.drop { outline: 2px dashed #ffffff; outline-offset: 1px; }
+.pad.drop.no { outline-color: var(--red); }
+#catalog.drop-files .pads { outline: 2px dashed #9fe0f2; outline-offset: 6px; }
+
+/* ---------------------------------------------------------------- log */
+.log-box { margin-top: 12px; height: 380px; overflow: auto; background: #26292e; border: 1px solid var(--menu-rule); border-radius: 2px; padding: 8px;
+  font: 12px/1.4 Consolas, "Courier New", monospace; color: #e4e6e8; white-space: pre-wrap; word-break: break-all; }
+.log-box .OUT { color: #8fe3ff; } .log-box .INFO { color: #c3c7cc; } .log-box .WARN { color: #ffd479; } .log-box .ERR { color: #ff9aa6; }
+
+/* ---------------------------------------------------------------- dialogs (Help, questions) */
+dialog { border: 0; padding: 0; background: transparent; max-width: min(640px, calc(100vw - 24px)); width: 100%; }
+dialog::backdrop { background: rgba(20, 24, 28, .62); }
+.dlg { background: var(--case); border-radius: 20px; padding: 12px; }
+.dlg .sec { border-radius: 14px; }
+.dlg .sec-body { max-height: calc(100vh - 160px); overflow: auto; font: 14px/1.5 var(--sans); }
+.dlg .sec-body p, .dlg .sec-body li { margin: 0 0 8px; }
+.dlg .sec-body ul, .dlg .sec-body ol { margin: 0 0 10px; padding-left: 20px; }
+.dlg .sec-body h3 { margin: 14px 0 6px; font: 700 11.5px var(--sans); letter-spacing: .05em; text-transform: uppercase; color: #ffffff; }
+.dlg .sec-body a { color: #9fe0f2; }
+.dlg .keys { margin-top: 14px; justify-content: flex-end; }
+.ask-text { font: 15px/1.5 var(--sans); margin: 0; }
+.help-tab { border-collapse: collapse; margin: 0 0 10px; font: 13px/1.4 var(--sans); }
+.help-tab th, .help-tab td { text-align: left; padding: 3px 12px 3px 0; border-bottom: .7px solid var(--menu-rule); vertical-align: top; }
+.help-tab th { font-weight: 700; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
+
+/* ---------------------------------------------------------------- narrower screens */
+@media (max-width: 1199px) {
+  .strip { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .sec-status { grid-column: 1 / -1; order: -1; }
+}
+@media (max-width: 820px) {
+  .strip { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .wrap { padding: 12px 10px 20px; }
+  .case { padding: 8px; border-radius: 18px; }
+  .face { padding: 12px 10px 14px; border-radius: 14px; }
+  .brand { margin-bottom: 12px; }
+  .brand .model { font-size: 36px; }
+  .brand .subtitle { font-size: 19px; margin-left: 8px; }
+  .strip { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .sec-wide { margin-top: 12px; }
+  .sec-cap h2 { font-size: 22px; }
+  .sec-body { padding: 12px 12px 14px; }
+  :root { --kw: 52px; --kg: 4px; }
+  .setup-keys .key > span:last-child { font-size: 10px; letter-spacing: 0; }
+  /* phones: each pad bank on two rows of four, so every pad stays a 44 px key */
+  .pads { grid-template-columns: 16px repeat(4, minmax(0, 1fr)); gap: 4px; }
+  .pads .pb { grid-row: span 2; }
+  .pad { padding: 2px; }
+  .pad div { min-height: 44px; font-size: 13px; }
+  .pad small { font-size: 10.5px; }
+  .seq-cols { grid-template-columns: minmax(0, 1fr); }
+  /* phones: 5 numbers per row, so every segment / song cell is at least 44 x 44 px */
+  .grid100 { grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: none; }
+  .grid100 span, .grid100 button.cell { line-height: 44px; font-size: 13px; }
+  .dock .lcd-wrap { max-width: none; }
+  .song-list { max-width: none; }
+  .song-list .step, .song-list .shead { min-height: 44px; }
+  .log-box { height: 300px; }
+}
+@media (max-width: 380px) {
+  /* page 1.7: the narrowest phones: the six Set-up keys 2 px apart (else 4 px, as every key row), so each stays at least
+     44 px wide; the two long Set-up labels at 9 px, so V2.6 LOCK and ROM SND stay apart */
+  .setup-keys { column-gap: 2px; }
+  .setup-keys .key > span.long { font-size: 9px; }
+}
+/* ---------------------------------------------------------------- SP-1200 page only (Session 1.119) */
+.snd-tab { border-collapse: collapse; margin: 0 0 6px; font: 13px/1.4 var(--sans); }
+.snd-tab th, .snd-tab td { text-align: left; padding: 3px 16px 3px 0; border-bottom: .7px solid var(--menu-rule); vertical-align: top; }
+.snd-tab th { font: 700 11px/1.4 var(--sans); letter-spacing: .04em; text-transform: uppercase; }
+.snd-tab td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.snd-tab td.cn { font: 700 13px/1.4 var(--mono); white-space: pre; }
+.grid100 span.odd { box-shadow: 0 0 0 2px #ffd479 inset; }
+.cat-note { margin: 10px 0 0; font: 12.5px/1.45 var(--sans); color: var(--dim); max-width: 760px; }
+.cat-cols { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 18px 32px; }
+@media (max-width: 820px) { .cat-cols { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<div class="pin-lcd" id="pin-lcd" hidden><div class="rim"><div class="lcd" id="lcd-pin" aria-hidden="true"></div></div></div>
+<main class="wrap">
+<div class="case">
+<div class="face">
+  <header class="brand">
+    <h1><span class="model">SP-1200</span> <span class="subtitle">MIDI Disk</span></h1>
+  </header>
+
+  <div class="strip">
+    <!-- ======================================================== Set-up -->
+    <section class="sec sec-setup" aria-labelledby="h-setup">
+      <div class="sec-cap"><h2 id="h-setup">Set-up</h2></div>
+      <div class="sec-body">
+        <div class="keys setup-keys">
+          <button type="button" class="key" id="k-connect"><span class="lamp-slot"><span class="led" id="led-connect" aria-hidden="true"></span></span><span class="kc"></span><span>Connect</span></button>
+          <button type="button" class="key" id="k-help"><span class="lamp-slot"><span class="led blank" aria-hidden="true"></span></span><span class="kc"></span><span>Help</span></button>
+          <button type="button" class="key" id="k-log" aria-expanded="false" aria-controls="logsec"><span class="lamp-slot"><span class="led" id="led-log" aria-hidden="true"></span></span><span class="kc"></span><span>Log</span></button>
+        </div>
+        <div class="ports">
+          <div class="port">
+            <label for="sel-in">MIDI In <span>— from the SP-1200's MIDI OUT</span></label>
+            <select id="sel-in" disabled><option value="">Press Connect first</option></select>
+          </div>
+          <div class="port">
+            <label for="sel-out">MIDI Out <span>— to the SP-1200's MIDI IN</span></label>
+            <select id="sel-out" disabled><option value="">Press Connect first</option></select>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================== Disk -->
+    <section class="sec sec-disk" aria-labelledby="h-disk">
+      <div class="sec-cap"><h2 id="h-disk">Disk</h2></div>
+      <div class="sec-body">
+        <div class="keys">
+          <button type="button" class="key red" id="k-new"><span class="lamp-slot"><span class="led blank" aria-hidden="true"></span></span><span class="kc"></span><span>New</span></button>
+          <button type="button" class="key" id="k-load"><span class="lamp-slot"><span class="led blank" aria-hidden="true"></span></span><span class="kc"></span><span>Load</span></button>
+          <button type="button" class="key" id="k-save"><span class="lamp-slot"><span class="led" id="led-save" aria-hidden="true"></span></span><span class="kc"></span><span>Save</span></button>
+          <button type="button" class="key" id="k-cat" aria-expanded="false" aria-controls="catalog"><span class="lamp-slot"><span class="led" id="led-cat" aria-hidden="true"></span></span><span class="kc"></span><span>Catalog</span></button>
+        </div>
+        <div class="menu">
+          <p class="menu-head">On the SP-1200: Disk, 2, then</p>
+          <ul class="menu-list">
+            <li><b>1</b>Save Sequences</li><li><b>2</b>Save Sounds</li><li><b>3</b>Load Sequences</li><li><b>4</b>Load Segment #</li>
+            <li><b>5</b>Load Sounds</li><li><b>6</b>Load Sound #</li><li><b>7</b>Catalog Sequences</li><li><b>8</b>Catalog Sounds</li>
+            <li><b>9</b>Floppy only</li><li><b>0</b>Load Seqs + Sounds</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================== Status (the 16 x 2 display) -->
+    <section class="sec sec-status" aria-labelledby="h-status">
+      <div class="sec-cap"><h2 id="h-status">Status</h2></div>
+      <div class="sec-body">
+        <div class="lcd-wrap"><div class="bezel"><div class="rim"><div class="lcd" id="lcd" role="img" aria-label="Display"></div></div></div></div>
+        <div class="status-foot" aria-hidden="true">
+          <span><span class="led" id="led-in"></span>MIDI In</span>
+          <span><span class="led" id="led-out"></span>MIDI Out</span>
+        </div>
+        <p class="disk-note warn" id="disk-note" hidden></p>
+      </div>
+    </section>
+  </div>
+
+  <!-- ======================================================== Catalog (hidden until CATALOG) -->
+  <section class="sec sec-wide" id="catalog" aria-labelledby="h-cat" hidden>
+    <div class="sec-cap"><h2 id="h-cat">Catalog</h2><button type="button" class="cap-x" id="k-cat-close" aria-label="Close the catalog"><span class="xb" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 3 13 13M13 3 3 13"/></svg></span></button></div>
+    <div class="sec-body" id="cat-body"></div>
+  </section>
+
+  <!-- ======================================================== Log (hidden until LOG) -->
+  <section class="sec sec-wide" id="logsec" aria-labelledby="h-log" hidden>
+    <div class="sec-cap"><h2 id="h-log">Log</h2><button type="button" class="cap-x" id="k-log-close" aria-label="Close the log"><span class="xb" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 3 13 13M13 3 3 13"/></svg></span></button></div>
+    <div class="sec-body">
+      <div class="keys">
+        <button type="button" class="key" id="k-log-copy"><span class="kc"></span><span>Copy</span></button>
+        <button type="button" class="key" id="k-log-save"><span class="kc"></span><span>Download</span></button>
+        <button type="button" class="key" id="k-log-clear"><span class="kc"></span><span>Clear</span></button>
+        <button type="button" class="key" id="k-undo" disabled><span class="kc"></span><span>Undo<span class="state" id="undo-state">nothing</span></span></button>
+      </div>
+      <div class="log-box" id="log" aria-live="off" tabindex="0" role="log" aria-label="MIDI log"></div>
+    </div>
+  </section>
+</div>
+</div>
+<!-- No footer (owner, 2026-12-07, as on the SP-12 page): "Not affiliated with E-mu Systems." and the page version are at
+     the end of HELP. -->
+</main>
+
+<!-- ======================================================== Help -->
+<dialog id="dlg-help" aria-labelledby="h-help">
+  <div class="dlg"><section class="sec">
+    <div class="sec-cap"><h2 id="h-help">Help</h2><button type="button" class="cap-x" id="k-help-close" aria-label="Close Help"><span class="xb" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 3 13 13M13 3 3 13"/></svg></span></button></div>
+    <div class="sec-body">
+      <p><b>SP-1200 MIDI Disk</b>, page version <span class="ver">1.0</span> (2026-12-07). The page is a disk drive for the
+        SP-1200's MIDI medium: the SP-1200 saves its sequences and sounds here and loads them back, over MIDI, with its own
+        Disk functions. The page keeps one disk, as a floppy holds one: sequences and sounds together. <b>SAVE</b> it to a
+        file to keep it.</p>
+      <p>The page answers only an SP-1200 with <b>Software Rev 1.3</b> (the SP-1200 OS with the MIDI medium; Set-up's
+        catalog shows the version on its last line): it loads and saves. Software Rev 1.3 is released on this page's GitHub
+        as an HFE boot-disk image. An SP-1200 without it, and an SP-12, use the <b>SP-12 MIDI Disk</b> page instead (below).</p>
+      <h3>Cables</h3>
+      <ul><li>SP-1200 <b>MIDI OUT</b> to your MIDI interface's <b>IN</b>.</li><li>The interface's <b>OUT</b> to SP-1200 <b>MIDI IN</b>.</li></ul>
+      <h3>On this page</h3>
+      <ol><li>Press <b>CONNECT</b>. When the browser asks, allow MIDI devices, including <i>control and reprogram</i> (that is SysEx;
+          the SP-1200 needs it). If you said no by mistake: click the icon left of the address, allow MIDI, reload the page.</li>
+        <li>Choose <b>MIDI In</b> (the port the SP-1200's MIDI OUT goes to) and <b>MIDI Out</b>. The page remembers them.</li>
+        <li>The screen says <b>SP1200 MIDI Disk</b>, and below it the disk: the file it came from, or <b>Empty disk</b>.</li></ol>
+      <h3>On the SP-1200 (Software Rev 1.3)</h3>
+      <p>Press <b>DISK</b>. The screen asks <b>1 = Disk / 2 = MIDI</b>: press <b>2</b>. At <b>MIDI [0-9]</b> press the
+        function's number, as printed on the panel: 1 Save Sequences, 2 Save Sounds, 3 Load Sequences, 4 Load Segment #,
+        5 Load Sounds, 6 Load Sound #, 7 Catalog Sequences, 8 Catalog Sounds, 0 Load Sequences and Sounds. 9 (Format / Copy
+        Software) is for the floppy only: on MIDI the SP-1200 shows "Floppy Disk Only". <b>DISK</b>, then <b>1</b>, goes back
+        to the floppy; the SP-1200 starts up with the floppy. The page's screen shows <b>SP-1200 OS 1.3</b> when a function
+        starts.</p>
+      <p>Sequences take about 20 seconds each way, a full set of sounds about 4 minutes (times from an emulator: see below).
+        If the SP-1200 shows <b>Drive Not Ready</b>, the page did not answer: check the cables, the ports and that the page
+        shows <b>SP1200 MIDI Disk</b>. If a transfer stops and nothing moves here for 10 seconds, press <b>NO</b> on the
+        SP-1200, then open <b>LOG</b> and download the log.</p>
+      <h3>What goes across</h3>
+      <p>Exactly what the SP-1200 writes to and reads from a floppy, in the same places: the sequences (all segments and
+        songs: disk blocks 12-22), the sound names and settings (block 23) and the four banks of sound memory (blocks
+        24-135). Never the operating system: the SP-1200 keeps starting from its own floppy, and the page holds no OS.</p>
+      <h3>An SP-1200 without Software Rev 1.3</h3>
+      <p>Any SP-1200 can load SP-12 files through its <b>boot menu</b>, from the <b>SP-12 MIDI Disk</b> page (not this one):
+        hold <b>DISK</b> while you switch the SP-1200 on; at <b>1 = Cassette / 2 = MidiDisk</b> press <b>2</b>, then <b>1</b>
+        (Seqs) or <b>2</b> (Snds). On the SP-12 page press <b>SEQ</b> or <b>SOUND</b> to choose the disk it reads, and for
+        sounds turn <b>V2.6 LOCK</b> on: the boot menu takes only sounds in memory banks 6 and 7. Then <b>3</b> (MakeDsk)
+        writes what the SP-1200 loaded to its floppy (Operation Manual, Appendix I). The SP-12 page also opens this page's
+        .sp1200 files and .hfe images.</p>
+      <p>This page does not answer the boot menu, an SP-12 or anything else that asks without the "1200" tag: the screen
+        here shows <b>Not Rev 1.3 / Use SP-12 page</b>, the log has one line, and the boot menu (or the SP-12) shows
+        <b>NoDisk Connected</b>.</p>
+      <h3>Files</h3>
+      <p><b>SAVE</b> asks which file: <b>.sp1200</b> (the default) writes the disk as this page's file (blocks 12-135, the data
+        only: 444,432 bytes). <b>HFE</b> writes it as a floppy image, a data disk with no OS (2,540,544 bytes), for an HxC, or a
+        Gotek with FlashFloppy or HxC firmware (a factory Gotek cannot read SP-1200 disks): copy it to the USB stick or SD
+        card under a free name of the series DSKA0000.HFE, DSKA0001.HFE ...; once the SP-1200 has started from its OS disk,
+        select this image and load it from the floppy (DISK, 1 = Disk). Chrome and Edge on a computer ask where (folder and name;
+        Cancel saves nothing), other browsers download it. <b>LOAD</b> opens .sp1200
+        files, <b>.hfe</b> floppy images (HxC; a disk with the OS on it too: the OS blocks are read and disregarded) and plain
+        573,440-byte disk images.</p>
+      <p><b>LOAD</b> also imports <b>SP-12 files</b> (.sp12, .sp12disk, the SP12 app's .SPLB12 / .SPLQ12, EMXP's .SP12 / .SQ12) into
+        the disk, as E-mu's boot ROM takes them and more. A sequence file replaces the disk's sequences (a file from a
+        standard SP-12 has its songs moved to the top of memory, as the boot ROM does). A sound file replaces the disk's
+        sounds: the settings, and the samples of banks 0, 1, 6 and 7 as they are in the file. Left out, and listed in the
+        log: sounds in banks 2-5 (SP-12 Rambo 3.x) and the factory sounds of a stock SP-12 file (they are in the SP-12's
+        ROMs, not in the file). Each sound is named as the SP-1200 names an unnamed sound: D1-D8 for sounds 1-8 ... A1-A8
+        for sounds 25-32 (on the SP-12 sound 1 is pad A1). The page asks before it replaces sequences or sounds; UNDO in
+        the log puts the disk back.</p>
+      <p>The SAVE lamp lights while the disk holds data that is not in a file yet (a save from the SP-1200 or an import lights
+        it). The disk also stays in this browser (after a reload too), but browsers can clear what they keep: save to
+        files. Nothing is sent anywhere: the page talks only to your MIDI ports.</p>
+      <h3>Catalog</h3>
+      <p><b>CATALOG</b> shows what the disk holds, read as the SP-1200's own Catalog Sequences (7) and Catalog Sounds (8) read
+        it: the segments 00-99 it lists, and its sounds with their names (the short name is what the SP-1200's catalog
+        shows), memory bank and length. A segment ringed amber is one where the SP-1200's list and the segment's data
+        disagree: the SP-1200 lists a segment by the low byte of its address, but uses it by the high byte.</p>
+      <h3>Browsers</h3>
+      <p>Chrome or Edge on Windows, Mac, Linux or Android. Safari and every browser on iPhone or iPad have no Web MIDI. On Android,
+        open the page from its https address, not from a file. On Windows only one program can use a MIDI port at a time: close
+        DAWs and other MIDI apps.</p>
+      <h3>Log</h3>
+      <p><b>LOG</b> (in Set-up) shows every MIDI message, IN from the SP-1200 and OUT to it; <b>COPY</b> and <b>DOWNLOAD</b> give
+        everything, with every byte. Its <b>UNDO</b> brings back the disk that NEW, LOAD, an import or a save from the
+        SP-1200 replaced; UNDO again swaps back.</p>
+      <h3>Tested how</h3>
+      <p>Every Disk function over MIDI was run on an emulated SP-1200 with Software Rev 1.3, against this page's drive and
+        the 19 disks of an SP-1200 library; the boot menu and an emulated SP-12 (stock v2.6 and Rambo 3.3) against the page
+        (no answer, as above). A real SP-1200 has not run it yet.</p>
+      <!-- the panel has no footer (owner, 2026-12-07): these lines are the page's version and its notices (the GPL's
+           "Appropriate Legal Notices": copyright, no warranty, the licence and where to see it; E-mu's credit; the
+           disclaimer) -->
+      <p id="help-foot">SP-1200 MIDI Disk, page version <span class="ver">1.0</span>.</p>
+      <p id="help-licence">&copy; 2026 Kris O'Sullivan. Free software under the GNU GPL v3 or later, with no warranty. Licence and
+        source: <a href="https://github.com/SirKrisBo/SP-1200-MIDI-Disk" target="_blank" rel="noopener noreferrer">github.com/SirKrisBo/SP-1200-MIDI-Disk</a></p>
+      <p id="help-credit">The SP-1200, its operating system, the SP-12 and their file and disk formats are E-mu Systems'
+        work; SP-1200, SP-12 and E-mu are trademarks of their respective owners.</p>
+      <p id="help-emu">Not affiliated with E-mu Systems.</p>
+    </div>
+  </section></div>
+</dialog>
+
+<!-- ======================================================== a question (New / Load over unsaved data) -->
+<dialog id="dlg-ask" aria-labelledby="h-ask">
+  <div class="dlg"><section class="sec">
+    <div class="sec-cap"><h2 id="h-ask">Really?</h2></div>
+    <div class="sec-body">
+      <p class="ask-text" id="ask-text"></p>
+      <div class="keys">
+        <button type="button" class="key" id="k-ask-no"><span class="kc"></span><span>No</span></button>
+        <button type="button" class="key red" id="k-ask-yes"><span class="kc"></span><span id="ask-yes-label">Yes</span></button>
+      </div>
+    </div>
+  </section></div>
+</dialog>
+
+<!-- ======================================================== SAVE: which file (Session 1.121, owner: .sp1200 the default,
+     or an HFE data disk for an HxC or a Gotek with FlashFloppy or HxC firmware) -->
+<dialog id="dlg-save" aria-labelledby="h-save">
+  <div class="dlg"><section class="sec">
+    <div class="sec-cap"><h2 id="h-save">Save as</h2></div>
+    <div class="sec-body">
+      <p class="ask-text"><b>.sp1200</b>: this page's file, to load here again.</p>
+      <p class="ask-text"><b>HFE (data disk, no OS)</b>: a floppy image for an HxC, or a Gotek with FlashFloppy or HxC firmware
+        (a factory Gotek cannot read SP-1200 disks). The SP-1200 loads it from DISK, 1 = Disk; it does not boot from it.</p>
+      <div class="keys">
+        <button type="button" class="key" id="k-save-no"><span class="kc"></span><span>Cancel</span></button>
+        <button type="button" class="key" id="k-save-hfe"><span class="kc"></span><span>HFE</span></button>
+        <button type="button" class="key red" id="k-save-sp"><span class="kc"></span><span>.sp1200</span></button>
+      </div>
+    </div>
+  </section></div>
+</dialog>
+
+<!-- LOAD: the disk files and (Session 1.120) the SP-12 files, by extension in the dialog (.img: a plain 573,440-byte
+     disk image; ".sp12" matches ".SP12" too); the page tells them apart by content -->
+<input id="f-disk" type="file" accept=".sp1200,.hfe,.img,.sp12,.sp12disk,.splb12,.splq12,.sq12" hidden>
+<div id="announce" class="sr-only" aria-live="polite"></div>
+
+<script id="drive-core">
+'use strict';
+// ===================================================================================== SP-12 MIDI Disk, drive side
+// Pure logic, no page access (the test harness runs this block on its own). See PROTOCOL.md.
+var SP12 = (function () {
+  var HEAD = [0xF0, 0x18, 0x01];
+  var ACK = [0xF0, 0x18, 0x01, 0x20, 0xF7];
+  var BYTE_MS = 10 / 31.25;            // one MIDI byte at 31,250 baud: 0.32 ms
+  var CMD = { 0: 'status', 1: 'end', 2: 'format', 3: 'blocks written', 4: 'read request', 5: 'next block', 6: 'block data',
+              7: 'extension on (3.2: 7-bit block numbers for this function)' };
+  var SIGNATURE = [0x53, 0x50, 0x31, 0x32, 0x01];   // "SP12", extension version 1: sent after the status byte
+  var TYPES = { 0x17: 'sequence file', 0x18: 'sound file (banks 7 and 6: the v2.6 layout)',
+                0x1A: 'sound file (Rambo: more banks)', 0x19: 'further-disk marker (1541 disks only)' };
+
+  function hex(a, from, to) {
+    var s = [];
+    for (var i = from || 0; i < (to === undefined ? a.length : to); i++) s.push((a[i] < 16 ? '0' : '') + a[i].toString(16).toUpperCase());
+    return s.join(' ');
+  }
+  function hex2(v) { return (v < 16 ? '0' : '') + v.toString(16).toUpperCase(); }
+
+  // 256 bytes -> 293 MIDI data bytes: the 2,048 bits in order, 7 per byte, most significant first; the last byte
+  // carries the last 4 bits in its bits 6-3 and zeros in bits 2-0.
+  function pack(blk) {
+    var out = new Uint8Array(293), acc = 0, n = 0, o = 0;
+    for (var i = 0; i < 256; i++) {
+      acc = (acc << 8) | blk[i]; n += 8;
+      while (n >= 7) { n -= 7; out[o++] = (acc >> n) & 0x7F; }
+      acc &= (1 << n) - 1;
+    }
+    out[o++] = (acc << (7 - n)) & 0x7F;           // n = 4: 4 data bits + 3 padding bits
+    return out;
+  }
+  // 293 data bytes -> 256 bytes (the 3 padding bits of the last byte are ignored, as the SP-12 does)
+  function unpack(d, off) {
+    var out = new Uint8Array(256), acc = 0, n = 0, o = 0;
+    for (var i = 0; i < 293 && o < 256; i++) {
+      acc = (acc << 7) | (d[off + i] & 0x7F); n += 7;
+      if (n >= 8) { n -= 8; out[o++] = (acc >> n) & 0xFF; acc &= (1 << n) - 1; }
+    }
+    return out;
+  }
+  function fcb(p) {                               // FILE_COUNT_BLOCKS: blocks for positions 0 .. p-1
+    if (!p) return 0;
+    var pages = ((p - 1) >> 8) + 1;
+    pages += pages & 1;
+    return pages * 3 / 2;
+  }
+  function silent(ll) { return (ll >= 0x80 && ll <= 0xBF) || (ll >= 0xE0 && ll <= 0xEF) || ll === 0xF2 || ll === 0xF4 || ll === 0xF5; }
+  function isEmu(m) { return m.length >= 5 && m[0] === 0xF0 && m[1] === 0x18 && m[2] === 0x01 && m[m.length - 1] === 0xF7; }
+
+  // Block number of a 03h / 04h message: two 7-bit bytes when the 3.2 extension is on, else high byte and low byte.
+  function blockOf(m, ext) { return ext ? m[4] * 128 + m[5] : m[4] * 256 + m[5]; }
+  // What a SP-12 message means (for the log); flags the F6 case.
+  function describeIn(m, ext) {
+    if (m[0] !== 0xF0) {
+      if (m[0] >= 0xF8) return 'real-time byte ' + hex2(m[0]);
+      return 'MIDI message ' + hex2(m[0] & 0xF0) + 'h (not SysEx)';
+    }
+    if (!isEmu(m)) return 'SysEx, not an E-mu 18 01 message';
+    var c = m[3], t = CMD[c] || ('unknown command ' + hex2(c) + 'h');
+    if ((c === 3 || c === 4) && m.length === 8) {
+      var b = blockOf(m, ext);
+      return t + ': block ' + b + ' (' + hex2(m[4]) + ' ' + hex2(m[5]) + (ext ? ', 7-bit' : '') + '), count ' + m[6] +
+        ((m[4] | m[5]) & 0x80 ? '  [block number byte >= 80h inside SysEx]' : '');
+    }
+    if (c === 6) return t + ': ' + ((m.length - 5) / 293) + ' block(s)';
+    return t;
+  }
+
+  // ---------------------------------------------------------------------------------------------- the drive
+  function Drive(opt) {
+    this.opt = { status: 0x41, silenceMs: 400, infer: true, signature: true };
+    for (var k in (opt || {})) this.opt[k] = opt[k];
+    this.disk = {};                 // block number -> Uint8Array(256)
+    this.length = 0;                // blocks in the file
+    this.onSend = function () {};   // (bytes Uint8Array, t)
+    this.onLog = function () {};    // (dir 'IN'|'OUT'|'INFO'|'WARN'|'ERR', bytes or null, text, t)
+    this.partial = null;
+    this.lastRT = null;
+    this.counts = { inferred: 0, recovered: 0, damaged: 0, stale: 0, ext: 0 };
+    this.reset();
+  }
+  Drive.prototype.reset = function () {
+    this.fn = null;                 // 'format' | 'save' | 'read'
+    this.kind = null;               // read: 'first', 'sounds', 'sound#', 'seq', 'segment#'
+    this.wpos = 0; this.expect03 = null; this.newFile = false;
+    this.cursor = 0; this.chunkLeft = 0; this.reqs = []; this.served = 0; this.callEnd = null;
+    this.ackPending = false; this.ackInferred = false;
+    this.lastOutEnd = 0; this.lastWasBlock = false; this.silenceNoted = -1;
+    this.active = false;
+    this.ext = false;               // the SP-12 accepted the signature (message 07h): 7-bit block numbers
+  };
+  Drive.prototype.log = function (dir, bytes, text, t) { this.onLog(dir, bytes, text, t); };
+  Drive.prototype.send = function (bytes, text, t) {
+    var a = new Uint8Array(bytes);
+    this.onSend(a, t);
+    this.lastOutEnd = Math.max(this.lastOutEnd, t) + a.length * BYTE_MS;
+    this.log('OUT', a, text, t);
+  };
+  Drive.prototype.sendAck = function (why, t, inferred) {
+    this.send(ACK, 'ACK' + (why ? ' (' + why + ')' : ''), t);
+    this.ackPending = true; this.ackInferred = !!inferred;
+  };
+  Drive.prototype.block = function (n) { return this.disk[n] || null; };
+  Drive.prototype.typeByte = function () { var b = this.disk[0]; return b ? b[0] : null; };
+  Drive.prototype.typeName = function () {
+    var t = this.typeByte();
+    return t === null ? 'none' : hex2(t) + 'h ' + (TYPES[t] || '(unknown)');
+  };
+  Drive.prototype.setDisk = function (blocks) {
+    this.disk = {}; this.length = blocks.length;
+    for (var i = 0; i < blocks.length; i++) this.disk[i] = blocks[i];
+  };
+  Drive.prototype.diskBlocks = function () {
+    var out = [];
+    for (var i = 0; i < this.length; i++) out.push(this.disk[i] || new Uint8Array(256));
+    return out;
+  };
+
+  // Everything Web MIDI delivers from the SP-12 comes here, one message per call.
+  Drive.prototype.receive = function (data, t) {
+    var m = data instanceof Uint8Array ? data : new Uint8Array(data);
+    if (!m.length) return;
+    if (this.partial) {                                   // a SysEx delivered in pieces (some browsers)
+      if (m[0] < 0x80 || m[0] === 0xF7) {
+        var j = new Uint8Array(this.partial.length + m.length); j.set(this.partial); j.set(m, this.partial.length);
+        this.partial = j;
+        if (m[m.length - 1] === 0xF7) { m = this.partial; this.partial = null; this.log('INFO', null, 'SysEx joined from pieces', t); }
+        else return;
+      } else if (m[0] < 0xF8) {
+        this.log('WARN', this.partial, 'unfinished SysEx dropped (a status byte came before F7)', t);
+        this.partial = null;
+      }
+    }
+    if (m[0] === 0xF0 && m[m.length - 1] !== 0xF7) { this.partial = m; return; }
+    if (m[0] >= 0xF8 && m.length === 1) {                 // real-time: on its own, or lifted out of a SysEx
+      this.log('IN', m, describeIn(m, this.ext) + (this.active ? ' (inside a transfer: may be a request\'s block low byte)' : ''), t);
+      if (this.active) this.lastRT = { b: m[0], t: t };
+      return;
+    }
+    if (m[0] === 0xF0) return this.sysex(m, t);
+    return this.other(m, t);
+  };
+
+  Drive.prototype.sysex = function (m, t) {
+    var c = isEmu(m) ? m[3] : -1;
+    var okLen = isEmu(m) && ((c <= 2 || c === 5 || c === 7) ? m.length === 5 : (c === 3 || c === 4) ? m.length === 8 :
+      c === 6 ? (m.length - 5) % 293 === 0 && m.length > 5 && m.length <= 5 + 24 * 293 : false);
+    if (!okLen) {
+      this.log('IN', m, describeIn(m, this.ext) + '  [unexpected length ' + m.length + ']', t);
+      if (isEmu(m) && (c === 3 || c === 4) && m.length === 7) {       // low byte lifted out as a real-time byte
+        var rt = this.lastRT && t - this.lastRT.t < 100 ? this.lastRT.b : null;
+        return this.damaged({ cmd: c, hh: m[4], ll: rt, nn: m[5], how: 'a real-time byte (F8h-FFh) was lifted out' }, t);
+      }
+      if (isEmu(m) && (c === 3 || c === 4) && m.length === 6)        // ended early by a low byte of F7h
+        return this.damaged({ cmd: c, hh: m[4], ll: 0xF7, nn: null, how: 'low byte F7h ended the SysEx' }, t);
+      if (m.length === 3)                                             // F0 restarted by a low byte of F0h
+        return this.damaged({ cmd: null, hh: null, ll: 0xF0, nn: m[1], how: 'low byte F0h started a new SysEx' }, t);
+      return;
+    }
+    this.log('IN', m, describeIn(m, this.ext), t);
+    this.command(c, m, t);
+  };
+
+  Drive.prototype.other = function (m, t) {
+    var s = m[0];
+    if (this.active && m.length === 2 && ((s >= 0xC0 && s <= 0xDF) || s === 0xF1 || s === 0xF3)) {
+      this.log('IN', m, describeIn(m) + ' (inside a transfer: a damaged request?)', t);
+      return this.damaged({ cmd: null, hh: null, ll: s, nn: m[1], how: 'low byte ' + hex2(s) + 'h became a status byte' }, t);
+    }
+    if (this.active && m.length === 1 && s === 0xF6) {
+      this.log('IN', m, describeIn(m) + ' (inside a transfer: a damaged request?)', t);
+      return this.damaged({ cmd: null, hh: null, ll: 0xF6, nn: null, how: 'low byte F6h became a status byte' }, t);
+    }
+    this.log('IN', m, describeIn(m) + ' (ignored)', t);
+  };
+
+  Drive.prototype.command = function (c, m, t) {
+    var self = this, i, k;
+    switch (c) {
+      case 0:                                             // status: every function starts with it
+        if (this.ackPending) this.log('INFO', null, 'an earlier ACK was never used; the SP-12 main loop drains it', t);
+        this.reset(); this.active = true; this.newFile = true;
+        if (this.opt.status < 0) { this.log('INFO', null, 'status: no answer (setting)', t); return; }
+        if (this.opt.signature)
+          this.send([0xF0, 0x18, 0x01, this.opt.status & 0x7F].concat(SIGNATURE, [0xF7]), 'status ' + hex2(this.opt.status) + 'h + signature SP12 v1', t);
+        else this.send([0xF0, 0x18, 0x01, this.opt.status & 0x7F, 0xF7], 'status ' + hex2(this.opt.status) + 'h', t);
+        return;
+      case 7:                                             // 3.2: the signature was accepted
+        if (!this.opt.signature) this.log('WARN', null, 'extension message without a signature sent: decoding 7-bit block numbers anyway', t);
+        this.ext = true; this.counts.ext++;
+        this.log('INFO', null, 'the SP-12 accepted the signature: 7-bit block numbers for this function (3.2 extension)', t);
+        return;
+      case 1:                                             // end
+        if (this.expect03) this.log('WARN', null, 'the blocks-written message for blocks ' + (this.expect03.end - this.expect03.n) +
+          '-' + (this.expect03.end - 1) + ' never arrived intact (F6); the data were stored where expected', t);
+        if (this.ackPending && this.fn === 'read') { this.counts.stale++; this.log('INFO', null, 'one ACK was not used: the SP-12 main loop drains it (harmless)', t); }
+        this.log('INFO', null, 'end of the function (' + this.summary() + ')', t);
+        this.reset();
+        return;
+      case 2:                                             // format
+        this.fn = 'format'; this.disk = {}; this.length = 0;
+        this.sendAck('format: the disk is now empty', t);
+        return;
+      case 6:                                             // block data
+        if (this.fn !== 'save') { this.fn = 'save'; }
+        if (this.newFile) { this.disk = {}; this.length = 0; this.newFile = false; this.wpos = 0; }
+        if (this.expect03) this.log('WARN', null, 'the blocks-written message for blocks ' + (this.expect03.end - this.expect03.n) + '-' +
+          (this.expect03.end - 1) + ' was not seen intact (F6); the SP-12 used the ACK sent with the data', t);
+        this.ackPending = false;                          // the SP-12 went on: the last ACK was used
+        k = (m.length - 5) / 293;
+        for (i = 0; i < k; i++) this.disk[this.wpos + i] = unpack(m, 4 + 293 * i);
+        this.wpos += k; this.length = Math.max(this.length, this.wpos);
+        this.expect03 = { end: this.wpos, n: k };
+        // The blocks-written message (03) always follows at once and waits for this ACK (07CC-07D2); its block
+        // number may be damaged on the way (F6), so the ACK goes now.
+        this.sendAck('for blocks ' + (this.wpos - k) + '-' + (this.wpos - 1) + ' (stored)', t);
+        return;
+      case 3:                                             // blocks written: the number after them, and their count
+        var end = blockOf(m, this.ext), n = m[6];
+        if (!this.expect03) {
+          this.log('ERR', null, 'blocks written without block data before it: answering ACK, nothing stored', t);
+          this.sendAck('blocks written', t);
+        } else if (end !== this.expect03.end || n !== this.expect03.n) {
+          this.log('ERR', null, 'blocks written says ' + end + '/' + n + ', expected ' + this.expect03.end + '/' + this.expect03.n, t);
+        }
+        this.expect03 = null; this.ackPending = false;
+        return;
+      case 4:                                             // read request
+        this.request(blockOf(m, this.ext), m[6], 'seen', t);
+        return;
+      case 5:                                             // next block
+        if (this.fn !== 'read') this.log('WARN', null, 'next block without a read request', t);
+        this.ackPending = false;
+        var b = this.cursor, blk = this.block(b);
+        if (!blk) { blk = new Uint8Array(256); this.log('WARN', null, 'block ' + b + ' is not on the disk: sending 256 x 00h', t); }
+        var out = new Uint8Array(298);
+        out.set([0xF0, 0x18, 0x01, 0x06]); out.set(pack(blk), 4); out[297] = 0xF7;
+        this.send(out, 'block data: block ' + b, t);
+        this.cursor++; this.served++;
+        if (this.chunkLeft > 0) this.chunkLeft--;
+        this.lastWasBlock = true;
+        return;
+      default:
+        this.log('WARN', null, 'unknown command, no answer', t);
+    }
+  };
+
+  // A read request, seen whole or rebuilt from a damaged one.
+  Drive.prototype.request = function (B, n, how, t) {
+    this.fn = 'read';
+    var idx = this.reqs.length, type = this.typeByte();
+    if (idx === 1) {
+      if (type === 0x17) this.kind = B === 1 ? 'seq' : 'segment#';
+      else if (B === 1 && n === 3) this.kind = 'sound#';
+      else if (B === 1) this.kind = 'sounds';
+    } else if (idx === 0) this.kind = 'first';
+    if (this.kind === 'sound#' && idx === 2) {
+      var j = this.soundJumps(), hit = null;
+      for (var s in j) if (j[s].first === B) hit = j[s];
+      this.callEnd = hit ? hit.first + hit.blocks : null;
+    }
+    if (this.kind === 'segment#' && idx === 1) this.callEnd = null;
+    this.reqs.push({ B: B, n: n, how: how });
+    this.cursor = B; this.chunkLeft = n; this.lastWasBlock = false;
+    if (how !== 'seen') this.log('INFO', null, 'request rebuilt (' + how + '): block ' + B + ', count ' + n, t);
+    if (this.ackPending) {
+      this.log('INFO', null, 'an ACK sent earlier ' + (this.ackInferred ? '(inferred) ' : '') + 'covers this request: no second ACK', t);
+      return;
+    }
+    this.sendAck(how === 'seen' ? 'read ' + n + ' from block ' + B : how, t, how !== 'seen');
+  };
+
+  // The requests the SP-12 can send next, from what it read so far (PROTOCOL.md section 6).
+  Drive.prototype.predict = function () {
+    var L = this.length, c = this.cursor, out = [], type = this.typeByte();
+    if (this.fn !== 'read' || this.chunkLeft !== 0) return out;
+    var seq = function (end) { if (c < end) out.push({ B: c, n: Math.min(24, end - c), why: 'next in order' }); };
+    if (this.kind === 'first') {
+      if (type === 0x17) { seq(L); var sj = this.segmentJumps(); for (var s in sj) out.push({ B: sj[s], n: Math.min(24, L - sj[s]), why: 'segment ' + s }); }
+      else out.push({ B: 1, n: 1, why: 'header' });
+    } else if (this.kind === 'sounds' || this.kind === 'seq') seq(L);
+    else if (this.kind === 'sound#') {
+      if (this.reqs.length === 2 && c === 4) { var j = this.soundJumps(); for (var k in j) out.push({ B: j[k].first, n: Math.min(24, j[k].blocks), why: 'sound ' + hex2(+k) + 'h' }); }
+      else if (this.callEnd !== null) seq(this.callEnd);
+    } else if (this.kind === 'segment#') seq(this.callEnd !== null ? this.callEnd : L);
+    return out;
+  };
+  // Load Sound # targets from the header blocks 0-3 (sound_jumps in make_vectors.py; checked against the SP-12).
+  Drive.prototype.soundJumps = function () {
+    var h = new Uint8Array(1024), i, n, b;
+    for (i = 0; i < 4; i++) if (this.disk[i]) h.set(this.disk[i], 256 * i);
+    var rd16 = function (a) { var o = a - 0x6BEF; return h[o] | (h[o + 1] << 8); };
+    var snd = {}, free = [], base = [], acc = 4, out = {};
+    for (n = 0; n < 32; n++) {
+      var st = rd16(0x6BF0 + 4 * n), ln = rd16(0x6BF2 + 4 * n);
+      if (ln) snd[n] = { bank: h[0x6C7E + 10 * n + 1 - 0x6BEF] & 7, st: st, ln: ln };
+    }
+    for (b = 0; b < 8; b++) {
+      if (b >= 2) free[b] = rd16(0x6C6C + 2 * b);
+      else { free[b] = 0; for (n in snd) if (snd[n].bank === b) free[b] = Math.max(free[b], snd[n].st + snd[n].ln); }
+    }
+    for (b = 7; b >= 0; b--) { base[b] = acc; acc += fcb(free[b]); }
+    for (n in snd) {
+      var x = snd[n], first = base[x.bank] + Math.floor(Math.floor(3 * x.st / 2) / 256);
+      var last = base[x.bank] + Math.floor((Math.floor(3 * (x.st + x.ln) / 2) + 255) / 256);
+      out[n] = { first: first, blocks: last - first };
+    }
+    return out;
+  };
+  // Load Segment # targets from block 0 (pointers at byte 7, 2 bytes each; block = (pointer - 6EFDh) >> 8).
+  Drive.prototype.segmentJumps = function () {
+    var b0 = this.disk[0], out = {};
+    if (!b0) return out;
+    for (var s = 0; s < 100; s++) {
+      var p = b0[7 + 2 * s] | (b0[8 + 2 * s] << 8);
+      if ((p >> 8) && p >= 0x6FFD) out[s] = (p - 0x6EFD) >> 8;
+    }
+    return out;
+  };
+
+  // A request that arrived damaged (F6): rebuild it from what is left and the predictions.
+  Drive.prototype.damaged = function (info, t) {
+    this.counts.damaged++;
+    if (this.ext) this.log('ERR', null, 'a damaged message although the 3.2 extension is on (every byte should be below 80h)', t);
+    if (this.fn === 'save' || info.cmd === 3) {
+      var e = this.expect03;
+      this.log('INFO', null, 'damaged blocks-written message (' + info.how + ')' + (e ? ': expected block ' + e.end + ', count ' + e.n +
+        (info.ll !== null && (e.end & 0xFF) !== info.ll ? '  [low byte does not match]' : '') : ''), t);
+      if (e) { this.expect03 = null; this.ackPending = false; }
+      return;
+    }
+    var cands = this.predict().filter(function (c) {
+      return (info.ll === null || (c.B & 0xFF) === info.ll) && (info.hh === null || (c.B >> 8) === info.hh) && (info.ll !== null || (c.B & 0x80));
+    });
+    if (cands.length !== 1) {
+      this.log('ERR', null, 'damaged read request (' + info.how + '): ' + cands.length + ' possible block numbers' +
+        (cands.length ? ' (' + cands.map(function (c) { return c.B; }).join(', ') + ')' : '') + '; not answering. If the SP-12 stays on ' +
+        '"Reading the Disk", press NO and send this log.', t);
+      return;
+    }
+    this.counts.recovered++;
+    this.request(cands[0].B, info.nn !== null && info.nn !== undefined ? info.nn : cands[0].n,
+                 'rebuilt from a damaged request: ' + info.how + '; ' + cands[0].why, t);
+  };
+
+  // Called every 50 ms or so: an ACK for a request that never arrived (nothing at all is delivered for some low bytes).
+  Drive.prototype.tick = function (t) {
+    if (!this.opt.infer || !this.active || this.fn !== 'read' || this.ackPending || this.chunkLeft !== 0 || !this.lastWasBlock) return;
+    if (t < this.lastOutEnd + this.opt.silenceMs) return;
+    if (this.silenceNoted === this.served) return;
+    this.silenceNoted = this.served;
+    // First the requests a strict MIDI parser (Chrome, LIKELY) delivers nothing of: low byte 80h-BFh, E0h-EFh, F2h, F4h, F5h.
+    // The other low bytes 80h-FFh leave a fragment, which damaged() handles; they are tried only when no silent one fits.
+    var all = this.predict();
+    var lost = all.filter(function (c) { return silent(c.B & 0xFF); });
+    if (!lost.length) lost = all.filter(function (c) { return c.B & 0x80; });
+    if (lost.length === 1) {
+      this.counts.inferred++;
+      this.request(lost[0].B, lost[0].n, 'inferred after ' + Math.round(t - this.lastOutEnd) + ' ms of silence: ' + lost[0].why +
+        ' (its low byte ' + hex2(lost[0].B & 0xFF) + 'h cannot arrive intact)', t);
+    } else if (lost.length > 1) {
+      this.log('ERR', null, 'silence after block ' + (this.cursor - 1) + ': the next request could be any of blocks ' +
+        lost.map(function (c) { return c.B; }).join(', ') + '; not answering. Press NO on the SP-12 and send this log.', t);
+    } else {
+      this.log('INFO', null, 'silence after block ' + (this.cursor - 1) + ': waiting (the next request, if any, can arrive intact)', t);
+    }
+  };
+  Drive.prototype.summary = function () {
+    if (this.fn === 'save') return 'saved ' + this.wpos + ' blocks';
+    if (this.fn === 'read') return 'served ' + this.served + ' blocks, ' + this.reqs.length + ' requests';
+    return this.fn || 'nothing';
+  };
+
+  // Disk file: "SP12DISK", version 1, 3 zero bytes, block count (4 bytes, low first), then the blocks.
+  function diskToFile(blocks) {
+    var f = new Uint8Array(16 + 256 * blocks.length), magic = 'SP12DISK';
+    for (var i = 0; i < 8; i++) f[i] = magic.charCodeAt(i);
+    f[8] = 1;
+    var n = blocks.length; f[12] = n & 255; f[13] = (n >> 8) & 255; f[14] = (n >> 16) & 255; f[15] = (n >>> 24) & 255;
+    for (i = 0; i < n; i++) f.set(blocks[i], 16 + 256 * i);
+    return f;
+  }
+  function fileToDisk(f) {
+    var magic = 'SP12DISK', has = f.length >= 16, i;
+    for (i = 0; i < 8 && has; i++) if (f[i] !== magic.charCodeAt(i)) has = false;
+    var start = 0, n;
+    if (has) { n = f[12] | (f[13] << 8) | (f[14] << 16) | (f[15] << 24); start = 16; if (f.length < 16 + 256 * n) throw new Error('disk file too short'); }
+    else { if (f.length % 256) throw new Error('not a disk file (no SP12DISK header, size not a multiple of 256)'); n = f.length / 256; }
+    var out = [];
+    for (i = 0; i < n; i++) out.push(f.slice(start + 256 * i, start + 256 * (i + 1)));
+    return out;
+  }
+
+  return { Drive: Drive, pack: pack, unpack: unpack, hex: hex, describeIn: describeIn, fcb: fcb, silent: silent,
+           diskToFile: diskToFile, fileToDisk: fileToDisk, ACK: ACK, BYTE_MS: BYTE_MS, TYPES: TYPES, SIGNATURE: SIGNATURE,
+           blockOf: blockOf };
+})();
+</script>
+
+<script id="file-core">
+'use strict';
+// ===================================================================================== SP-12 MIDI Disk, disk files
+// Page 1.5 (Session 1.38; owner: compatibility with existing files is the gold standard): the files LOAD opens, told apart
+// by their content (not by the extension: ".sp12" and ".SP12" are the same name on Windows). Each holds the SP-12 file's
+// blocks in order, block 0 first. SAVE writes only this page's own format (owner, 2026-11-15): app and EMXP files are
+// opened, not written.
+//  - 'sp12'  this page's SP12DISK (drive-core diskToFile / fileToDisk): "SP12DISK", version 1, 3 zero
+//            bytes, the block count (4 bytes, low first), the blocks of 256 bytes. ".sp12" (and the test page's ".sp12disk"). A
+//            file of plain 256-byte blocks without the header is read as well.
+//  - 'app'   the SP12 app's own files, ".SPLB12" (sounds) and ".SPLQ12" (sequences): no header, no trailer, each block as
+//            the 293 bytes the SP-12 sends it in over MIDI (2,048 bits in 7-bit groups, most significant
+//            first; the 293rd byte = the last 4 bits and 3 pad bits). Every byte below 80h. The pad bits are ignored, as
+//            the SP-12 ignores them (MIDI_RECEIVE_BLOCK 0877-0885); the owner's app files have 011b in every block; what the
+//            SP-12 itself sends there is bits 7-5 of RAM 66F0h (MIDI_SEND_BLOCK 0836-085B), a byte no save writes.
+//  - 'tool'  EMXP's ".SP12" (sound files): a 512-byte preamble (00h 01h, a 24-bit big-endian count = the blocks + 2,
+//            the rest 00h), the blocks of 256 bytes, then 66 bytes (00h 01h and 64 x 00h).
+//  - 'sq12'  EMXP's ".SQ12" (sequence files; page 1.6, Session 1.53): the same preamble, the blocks of 256 bytes (block 0
+//            type 17h), then 00h bytes (200 in the one file seen; their number is not checked). The blocks are the file
+//            the SP-12's Save Sequences sends, its pad (ROM A from 0000h) included: stock v2.6 loaded, verified and saved
+//            that file back byte for byte (PROVEN in the emulator). Tried after 'tool', so every file that opened
+//            before 1.6 opens as it did.
+// Pure logic, no page access (the tests run this block on its own). Needs SP12.unpack / fileToDisk.
+var SP12File = (function () {
+  var APP = 293, HEAD = 512, TAIL = 66, SQ_TAIL = 200;
+  function isType(t) { return t === 0x17 || t === 0x18 || t === 0x1A; }
+  // bytes (Uint8Array) -> { fmt, blocks, note (a remark for the log, or '') }; throws when the bytes are none of the formats
+  function read(f) {
+    var i, n;
+    if (f.length >= 8 && String.fromCharCode.apply(null, Array.prototype.slice.call(f, 0, 8)) === 'SP12DISK') return { fmt: 'sp12', blocks: SP12.fileToDisk(f), note: '' };
+    if (f.length >= HEAD + TAIL && f[0] === 0x00 && f[1] === 0x01) {
+      n = (f[2] << 16) | (f[3] << 8) | f[4];
+      if (n >= 2 && f.length === HEAD + 256 * (n - 2) + TAIL) {
+        var odd = 0, blocks = [];
+        for (i = 5; i < HEAD; i++) if (f[i]) odd++;
+        var t0 = HEAD + 256 * (n - 2);
+        if (f[t0] !== 0x00 || f[t0 + 1] !== 0x01) odd++;
+        for (i = t0 + 2; i < f.length; i++) if (f[i]) odd++;
+        for (i = 0; i < n - 2; i++) blocks.push(f.slice(HEAD + 256 * i, HEAD + 256 * (i + 1)));
+        return { fmt: 'tool', blocks: blocks, note: odd ? odd + ' preamble / trailer bytes differ from the usual 00h 01h ... form' : '' };
+      }
+    }
+    if (f.length >= HEAD + 256 && f[0] === 0x00 && f[1] === 0x01) {
+      n = (f[2] << 16) | (f[3] << 8) | f[4];
+      var t1 = HEAD + 256 * (n - 2);
+      if (n >= 3 && f.length >= t1 && f[HEAD] === 0x17) {
+        var odd1 = 0, seqBlocks = [], notes = [];
+        for (i = 5; i < HEAD; i++) if (f[i]) odd1++;
+        for (i = t1; i < f.length; i++) if (f[i]) odd1++;
+        for (i = 0; i < n - 2; i++) seqBlocks.push(f.slice(HEAD + 256 * i, HEAD + 256 * (i + 1)));
+        if (f.length - t1 !== SQ_TAIL) notes.push('a tail of ' + (f.length - t1) + ' bytes (' + SQ_TAIL + ' usual)');
+        if (odd1) notes.push(odd1 + ' preamble / tail bytes not 00h');
+        return { fmt: 'sq12', blocks: seqBlocks, note: notes.join('; ') };
+      }
+    }
+    if (f.length && f.length % APP === 0) {
+      var low = true;
+      for (i = 0; i < f.length && low; i++) if (f[i] & 0x80) low = false;
+      if (low && isType(SP12.unpack(f, 0)[0])) {
+        n = f.length / APP;
+        var out = [];
+        for (i = 0; i < n; i++) out.push(SP12.unpack(f, APP * i));
+        return { fmt: 'app', blocks: out, note: '' };
+      }
+    }
+    return { fmt: 'sp12', blocks: SP12.fileToDisk(f), note: 'plain 256-byte blocks without the SP12DISK header' };
+  }
+  var NAMES = { sp12: 'SP-12 MIDI Disk (.sp12)', app: 'SP12 app (.SPLB12 / .SPLQ12)', tool: 'EMXP (.SP12)', sq12: 'EMXP sequences (.SQ12)' };
+  return { read: read, NAMES: NAMES };
+})();
+</script>
+
+<script id="lcd1200">
+'use strict';
+// ===================================================================================== SP-1200 MIDI Disk, display texts
+// Every text of the 16 x 2 status screen. Each function returns [line 1, line 2]; every line is at most 16 characters of
+// plain ASCII (the tests call each one with its longest arguments). Pure logic, no page access.
+var SP1200Lcd = (function () {
+  var W = 16;
+  function fit(c) { for (var i = 0; i < c.length; i++) if (c[i].length <= W) return c[i]; return c[c.length - 1].slice(0, W); }
+  function blk(b) { return fit(['Block ' + b + ' of 135', 'Blk ' + b + ' of 135', b + ' of 135']); }
+  // the disk in one line: the file it came from, else what it holds
+  function diskLine(c, name) {
+    if (name) return name.slice(0, W);
+    if (!c || c.empty) return 'Empty disk';
+    return fit([c.segsListed + ' seg ' + c.sndsListed + (c.sndsListed === 1 ? ' sound' : ' sounds'), c.segsListed + ' seg ' + c.sndsListed + ' snd']);
+  }
+  var KIND = { seqs: 'Reading seqs', sounds: 'Reading sounds', catalog: 'Reading catalog' };
+  var WKIND = { seqs: 'Writing seqs', sounds: 'Writing sounds' };
+  var DONE = { 'read seqs': 'Seqs read', 'read sounds': 'Sounds read', 'read all': 'Seqs+sounds read', 'read catalog': 'Catalog read',
+               'wrote seqs': 'Seqs written', 'wrote sounds': 'Sounds written', 'wrote all': 'Seqs+snds saved', none: 'Nothing moved' };
+  var S = {
+    // set-up
+    noMidi:     function () { return ['No Web MIDI here', 'Use Chrome, Edge']; },
+    idleOff:    function () { return ['MIDI Disk Ready', 'Press Connect']; },
+    connecting: function () { return ['Connecting...', 'Allow MIDI+SysEx']; },
+    refused:    function () { return ['MIDI refused', 'Allow MIDI SysEx']; },
+    noPorts:    function () { return ['No MIDI ports', 'Plug in, Connect']; },
+    pickPort:   function () { return ['MIDI Disk Ready', 'Select MIDI port']; },
+    ready:      function (c, name) { return ['SP1200 MIDI Disk', diskLine(c, name)]; },
+    // a function running: the SP-1200 with Software Rev 1.3 (a status tagged "1200": the whole drive)
+    start:      function () { return ['SP-1200 OS 1.3', 'Talking to 1200']; },
+    reading:    function (kind, b) { return [KIND[kind] || 'Reading', blk(b)]; },
+    writing:    function (kind, b) { return [WKIND[kind] || 'Writing', blk(b)]; },
+    done:       function (what) { return ['Done', DONE[what] || DONE.none]; },
+    // trouble. notSp1200: a status request without the "1200" tag (an SP-12, or an SP-1200 without Software Rev 1.3:
+    // its boot menu's MidiDisk); no answer (owner, 2026-12-07, RFI-125: those use the SP-12 MIDI Disk page)
+    notSp1200:  function () { return ['Not Rev 1.3', 'Use SP-12 page']; },
+    stopped:    function () { return ['SP-1200 stopped', 'See its screen']; },
+    noOut:      function () { return ['SP1200 calling', 'Pick MIDI Out']; },
+    portLost:   function () { return ['MIDI port lost', 'Check USB cable']; },
+    sendFail:   function () { return ['MIDI send failed', 'Check MIDI Out']; },
+    // page keys
+    newDisk:    function () { return ['New disk', 'Disk is empty']; },
+    loaded:     function (c, fmt) { return [fmt === 'hfe' ? 'HFE loaded' : fmt === 'img' ? 'Image loaded' : 'File loaded', diskLine(c, '')]; },
+    restored:   function (c, name) { return ['Disk restored', diskLine(c, name)]; },
+    undone:     function (c) { return ['Undo: disk back', diskLine(c, '')]; },
+    savedFile:  function () { return ['Saved to file', 'Blocks 12-135']; },
+    savedHfe:   function () { return ['Saved: HFE file', 'Data disk, no OS']; },
+    saveCancelled: function () { return ['Save cancelled', 'Nothing saved']; },
+    nothing:    function () { return ['Disk empty', 'Nothing to save']; },
+    badFile:    function () { return ['Not SP-1200 file', 'Nothing changed']; },
+    // the import of SP-12 files (Session 1.120)
+    bad12:      function () { return ['Bad SP-12 file', 'Nothing changed']; },
+    seqIn:      function (segs, songs) { return ['SP-12 seqs in', fit([segs + ' seg, ' + songs + (songs === 1 ? ' song' : ' songs'), segs + ' seg ' + songs + ' song', segs + 'sg ' + songs + 'sn'])]; },
+    sndIn:      function (n, left) { return ['SP-12 sounds in', left ? fit([n + ' snd, ' + left + ' left out', n + ' snd ' + left + ' left out', n + ' snd, ' + left + ' out']) : n + (n === 1 ? ' sound' : ' sounds')]; },
+    storageOff: function () { return ['Storage is off', 'Save to files!']; },
+    copied:     function () { return ['Log copied', '']; },
+    copyFail:   function () { return ['Copy failed', 'Use Download']; },
+    logCleared: function () { return ['Log cleared', '']; },
+    catalog:    function (c) {
+      if (!c || c.empty) return ['Catalog', 'Empty disk'];
+      return ['Catalog', fit([c.segsListed + ' seg ' + c.sndsListed + ' snd', c.segsListed + 'sg ' + c.sndsListed + 'sn'])];
+    }
+  };
+  return { S: S, W: W, KIND: KIND, WKIND: WKIND, DONE: DONE };
+})();
+</script>
+
+<script id="drive1200">
+'use strict';
+// ===================================================================================== SP-1200 MIDI Disk, drive side
+// Pure logic, no page access (the tests run this block with drive-core alone). Specification and test model: the Drive
+// class of SP1200/work/b_flows_1_117.py (Session 1.117 Part B), checked against OS "Software Rev 1.3" in the emulator
+// (Session 1.118 T1, the oracle) and against this block in a browser (Session 1.119 T2).
+//   - The disk is a whole SP-1200 floppy image: 160 blocks of 3,584 bytes = 573,440 bytes. MIDI block n = image bytes
+//     256n .. 256n + 255 (n = 14 x disk block + k, k = 0-13).
+//   - 00h answered only when tagged "1200" (F0 18 01 00 31 32 30 30 01 F7): F0 18 01 41 31 32 30 30 01 F7. Any other
+//     status request gets no answer: a plain one (an SP-12, or an SP-1200 without Software Rev 1.3, whose boot menu
+//     uses the SP-12 MIDI Disk page) one log line and the event 'plain' (owner, 2026-12-07, RFI-125; Session 1.121: the
+//     boot-menu service of Session 1.120 removed with its block service1200). The rest of such a caller's function (its
+//     01h, or anything else until the next status request) is counted, not answered, logged or passed on (Session 1.121:
+//     its 01h must not end an earlier function's screen). PROTECT and its status 43h were removed in Session 1.120 (owner,
+//     2026-12-07).
+//   - 07h: block numbers in 7-bit form (hi x 128 + lo) until 00h or 01h; else hi x 256 + lo, as on the SP-12 page.
+//   - 04h (block hi lo, count): the cursor to that MIDI block; ACK. 05h: the 256 bytes at the cursor, packed; cursor + 1.
+//   - 06h: its blocks held until the 03h (end block hi lo, count) whose count matches; then stored at end - count ..
+//     end - 1 and ACK.
+//   - The drive never clears or replaces the image itself (only the page's NEW / LOAD / UNDO do) and never sends a
+//     message that does not answer one.
+var SP1200 = (function () {
+  var TAG = [0x31, 0x32, 0x30, 0x30, 0x01];          // "1200", version 1
+  var ACK = [0xF0, 0x18, 0x01, 0x20, 0xF7];
+  var BLK = 3584, BLOCKS = 160, SIZE = BLK * BLOCKS, MIDI_BLOCKS = SIZE / 256;
+  var hex = SP12.hex, pack = SP12.pack, unpack = SP12.unpack;
+
+  function Drive1200() {
+    this.img = new Uint8Array(SIZE);
+    this.ext = false; this.cursor = 0; this.pend = null; this.partial = null;
+    this.ignoring = false; // after a status request without the "1200" tag, until the next status request
+    this.onSend = null;    // function (Uint8Array): a reply to send
+    this.onLog = null;     // function (dir, bytes, text, t): dir IN / OUT / INFO / WARN / ERR
+    this.onEvent = null;   // function (kind, info): 'status', 'plain', 'ext', 'read', 'next', 'data', 'write', 'end'
+    this.counts = { status: 0, plain: 0, ignored: 0, reads: 0, slices: 0, writes: 0, unexpected: 0 };
+  }
+  Drive1200.prototype.log = function (dir, b, text, t) { if (this.onLog) this.onLog(dir, b, text, t); };
+  Drive1200.prototype.event = function (k, x) { if (this.onEvent) this.onEvent(k, x || {}); };
+  Drive1200.prototype.send = function (a, text, t) {
+    var b = a instanceof Uint8Array ? a : new Uint8Array(a);
+    this.log('OUT', b, text, t);
+    if (this.onSend) this.onSend(b);
+  };
+  Drive1200.prototype.statusByte = function () { return 0x41; };
+  // the page's NEW / LOAD / UNDO: a new image (copied; shorter images padded with 00h, as an empty floppy reads)
+  Drive1200.prototype.setImage = function (img) {
+    var n = new Uint8Array(SIZE);
+    if (img) n.set(img.length > SIZE ? img.subarray(0, SIZE) : img);
+    this.img = n;
+  };
+  Drive1200.prototype.blockOf = function (m) { return this.ext ? m[4] * 128 + m[5] : m[4] * 256 + m[5]; };
+  function where(n) { return 'disk block ' + Math.floor(n / 14) + ' part ' + (n % 14 + 1) + ' of 14'; }
+
+  // Everything Web MIDI delivers from the SP-1200 comes here, one message per call (pieces of a SysEx are joined, as
+  // drive-core does).
+  Drive1200.prototype.receive = function (data, t) {
+    var m = data instanceof Uint8Array ? data : new Uint8Array(data);
+    if (!m.length) return;
+    if (this.partial) {
+      if (m[0] < 0x80 || m[0] === 0xF7) {
+        var j = new Uint8Array(this.partial.length + m.length); j.set(this.partial); j.set(m, this.partial.length);
+        this.partial = j;
+        if (m[m.length - 1] === 0xF7) { m = this.partial; this.partial = null; this.log('INFO', null, 'SysEx joined from pieces', t); }
+        else return;
+      } else if (m[0] < 0xF8) {
+        this.log('WARN', this.partial, 'unfinished SysEx dropped (a status byte came before F7)', t);
+        this.partial = null;
+      }
+    }
+    if (m[0] === 0xF0 && m[m.length - 1] !== 0xF7) { this.partial = m; return; }
+    if (m[0] >= 0xF8 && m.length === 1) { this.log('IN', m, 'real-time byte (ignored)', t); return; }
+    if (m[0] !== 0xF0) { this.log('IN', m, 'not SysEx (ignored)', t); return; }
+    this.sysex(m, t);
+  };
+
+  Drive1200.prototype.sysex = function (m, t) {
+    var L = m.length, emu = L >= 5 && m[1] === 0x18 && m[2] === 0x01 && m[L - 1] === 0xF7, c = emu ? m[3] : -1, i;
+    if (!emu) { this.log('IN', m, 'SysEx, not E-mu F0 18 01 (ignored)', t); return; }
+    if (c === 0) {
+      var tagged = L === 10;
+      for (i = 0; tagged && i < 5; i++) tagged = m[4 + i] === TAG[i];
+      if (tagged) {
+        this.ext = false; this.pend = null; this.ignoring = false; this.counts.status++;
+        this.log('IN', m, 'status request, tagged "1200" version 1 (an SP-1200)', t);
+        this.send([0xF0, 0x18, 0x01, this.statusByte()].concat(TAG, [0xF7]), 'status ' + hex([this.statusByte()]) + 'h (ready), tagged "1200"', t);
+        this.event('status', {});
+        return;
+      }
+      this.counts.plain++; this.ignoring = true; this.ext = false; this.pend = null;
+      this.log('IN', m, L === 5 ? 'Not Software Rev 1.3: an SP-12 or an unmodified SP-1200 - use the SP-12 MIDI Disk page' :
+        'status request with an unknown tag: not an SP-1200 with Software Rev 1.3, no answer', t);
+      this.event('plain', { len: L });
+      return;
+    }
+    if (this.ignoring) { this.counts.ignored++; return; }   // the unanswered caller's function: one log line was enough
+    if (c === 7 && L === 5) { this.ext = true; this.log('IN', m, '7-bit block numbers for this function', t); this.event('ext', {}); return; }
+    if (c === 1) { this.ext = false; this.log('IN', m, 'end of the function', t); this.event('end', {}); return; }
+    if (c === 4 && L === 8) {
+      this.cursor = this.blockOf(m); this.counts.reads++;
+      this.log('IN', m, 'read request: MIDI block ' + this.cursor + ' (' + where(this.cursor) + '), ' + m[6] + ' block' + (m[6] === 1 ? '' : 's'), t);
+      this.send(ACK, 'ACK', t);
+      this.event('read', { n: this.cursor, count: m[6] });
+      return;
+    }
+    if (c === 5 && L === 5) {
+      var n = this.cursor, b = new Uint8Array(256);
+      if (n < MIDI_BLOCKS) b.set(this.img.subarray(256 * n, 256 * n + 256));
+      this.cursor++; this.counts.slices++;
+      this.log('IN', m, 'next block', t);
+      var out = new Uint8Array(5 + 293); out.set([0xF0, 0x18, 0x01, 0x06]); out.set(pack(b), 4); out[297] = 0xF7;
+      this.send(out, 'block data: MIDI block ' + n + ' (' + where(n) + ')' + (n < MIDI_BLOCKS ? '' : ', past the disk: 00h'), t);
+      this.event('next', { n: n });
+      return;
+    }
+    if (c === 6 && (L - 5) % 293 === 0) {
+      var k = (L - 5) / 293, pend = [];
+      for (i = 0; i < k; i++) pend.push(unpack(m, 4 + 293 * i));
+      this.pend = pend;
+      this.log('IN', m, 'block data: ' + k + ' block' + (k === 1 ? '' : 's') + ', held until "blocks written"', t);
+      this.event('data', { count: k });
+      return;
+    }
+    if (c === 3 && L === 8) {
+      var end = this.blockOf(m), cnt = m[6];
+      if (!this.pend || this.pend.length !== cnt) {
+        this.counts.unexpected++;
+        this.log('ERR', m, 'blocks written: end ' + end + ', ' + cnt + ' blocks, without matching block data: nothing stored, no answer', t);
+        return;
+      }
+      if (end - cnt < 0 || end > MIDI_BLOCKS) {
+        this.counts.unexpected++; this.pend = null;
+        this.log('ERR', m, 'blocks written: end ' + end + ', ' + cnt + ' blocks: outside the disk, nothing stored, no answer', t);
+        return;
+      }
+      for (i = 0; i < cnt; i++) this.img.set(this.pend[i], 256 * (end - cnt + i));
+      this.pend = null; this.counts.writes++;
+      this.log('IN', m, 'blocks written: MIDI blocks ' + (end - cnt) + '-' + (end - 1) + ' (' + where(end - 1) + ') stored', t);
+      this.send(ACK, 'ACK', t);
+      this.event('write', { first: end - cnt, end: end, count: cnt });
+      return;
+    }
+    this.counts.unexpected++;
+    this.log('WARN', m, 'unexpected command ' + hex([c]) + 'h, length ' + L + ': no answer', t);
+  };
+  return { Drive1200: Drive1200, TAG: TAG, ACK: ACK, BLK: BLK, BLOCKS: BLOCKS, SIZE: SIZE, MIDI_BLOCKS: MIDI_BLOCKS };
+})();
+</script>
+
+<script id="file1200">
+'use strict';
+// ===================================================================================== SP-1200 disks: files and conversions
+// One block, byte for byte the same in the SP-12 MIDI Disk page (page 1.8: LOAD of SP-1200 disks) and the SP-1200 MIDI
+// Disk page (its disk files, the boot-menu service, the import of SP-12 files); the tests check that the two are equal.
+// Pure logic, no page access. Needs drive-core (SP12.unpack, SP12.fcb).
+//   SP1200DK (.sp1200, Session 1.117 B5): "SP1200DK", version 1, flags 0, first block F (u16, low byte first), number of
+//     blocks N (u16), 0, 0; then 3,584 x N bytes, disk blocks F .. F + N - 1. Written: F = 12, N = 124 (the data only).
+//     Read: F and N as given; blocks outside them read as 00h (an empty floppy's blocks are 00h).
+//   Headerless images: exactly 573,440 bytes (160 x 3,584) whose first byte is not an SP-12 file type (17h, 18h, 1Ah: an
+//     SP-12 file of plain blocks); read with a log line; never written.
+//   HFE (HxC "HXCPICFE"): the reader of SP1200/work/hfe_1_115.py, ported (bit cells, FM, the sync FA 96, 3,584 data
+//     bytes and the SIO's CRC-16 per track side; disk block 2 x track + side).
+//   Every read: the OS blocks 0-11 (OS 0-6, the RAM copy 7-11) are disregarded (00h), and so are block 22's bytes
+//     0500h-0DFFh: Save Sequences writes 9A00h bytes from 6F00h, which wraps past FFFFh to the OS's own memory 0000h-08FFh
+//     (PROVEN on the 19 HxC disks: those bytes equal OS 1.2's first 2,304 bytes); no Load reads them (Load Sequences reads
+//     9100h bytes). SAVE writes them as 00h too, so neither page hands out E-mu's code (owner, 2026-12-07, RFI-123).
+//   The disk's data, as the SP-1200 keeps them (OS 1.2's fixed map, 1.115 B5): blocks 12-22 = RAM 6F00h-FFFFh (sequences),
+//     block 23 = RAM 6B30h-6EFDh (names 6B30h-6BEFh, then the SP-12's own sound tables 6BF0h-6EFDh), blocks 24 / 52 / 80 /
+//     108 = sound banks 0 / 1 / 6 / 7, 28 blocks each, 2,368 samples in a block's first 3,552 bytes (3 bytes a pair).
+//   toSp12 (SP-1200 -> SP-12; Session 1.116 D1): a port of SP1200/work/d_convert_1_116.py (seq_file, snd_file), equal to it
+//     byte for byte on the 19 HxC data disks (Session 1.120): a type 17h sequence file; a sound file of type 18h when every
+//     sound with memory is in bank 6 / 7, else 1Ah (3.x), or with mode 'stock' the 18h "stock subset" (banks 6 / 7 only, the
+//     bank 0 / 1 sounds emptied) that stock v2.6 loads.
+//   importSeq / importSnd (SP-12 -> SP-1200; Session 1.117 D3): what an SP-1200 holding the disk would write with Save
+//     Sequences / Save Sounds after loading the SP-12 file: sequences as E-mu's boot ROM loads them (0B0Fh-0BA4h: a file
+//     from a smaller SP-12 has its songs moved to the top of memory and the high byte of every song pointer raised by the
+//     difference); sounds: the tables, banks 0, 1, 6, 7 as in the file, sounds of banks 2-5 (3.x) and stock v2.6's factory
+//     (ROM) sounds left out in the boot ROM's empty form (0A19h-0A48h), SND_LAST_SAMPLED FFh, the bank 0 / 1 free pointers
+//     rebuilt as the highest end of the bank's sounds (1.117 D3: 76 of 76 on the HxC disks), every sound named by its pad
+//     as the SP-1200 names a sound it has no name for (in the SP-1200's list 1-32: 1-8 "D1"-"D8", 9-16 "C1"-"C8", 17-24
+//     "B1"-"B8", 25-32 "A1"-"A8", bit 7 set in the first three characters: the unnamed sounds on the HxC disks).
+var SP1200File = (function () {
+  var BLK = 3584, BLOCKS = 160, SIZE = BLK * BLOCKS, MAGIC = 'SP1200DK', F_SAVE = 12, N_SAVE = 124;
+  var OS_FRAG = [22 * BLK + 0x0500, 22 * BLK + 0x0E00];    // block 22 bytes 0500h-0DFFh: OS memory 0000h-08FFh
+  var BANK_BLOCK0 = { 0: 24, 1: 52, 6: 80, 7: 108 }, BANKS = [0, 1, 6, 7], STREAM = 98304, RATE = 26042;
+  var T0 = 0x6BF0, T1 = 0x6EFE;                            // the SP-12's sound tables (782 bytes)
+  function ascii(b, o, n) { var s = ''; for (var i = 0; i < n && o + i < b.length; i++) s += String.fromCharCode(b[o + i]); return s; }
+  function nonzero(a, from, to) { var c = 0; for (var i = from; i < to; i++) if (a[i]) c++; return c; }
+  function err(kind, text) { var e = new Error(text); e.kind = kind; return e; }
+  function w(a, o) { return a[o] | a[o + 1] << 8; }
+  function put(a, o, v) { a[o] = v & 255; a[o + 1] = (v >> 8) & 255; }
+  function h2(v) { return (v < 16 ? '0' : '') + v.toString(16).toUpperCase(); }
+  function h4(v) { return h2(v >> 8) + h2(v & 255); }
+  function isType(t) { return t === 0x17 || t === 0x18 || t === 0x1A; }
+
+  // the data a disk holds as the pages keep it: blocks 0-11 and the OS fragment cleared; returns the notes
+  function disregard(img) {
+    var notes = [], os = nonzero(img, 0, 12 * BLK), fr = nonzero(img, OS_FRAG[0], OS_FRAG[1]);
+    if (os) { img.fill(0, 0, 12 * BLK); notes.push('the OS blocks 0-11 were read and disregarded (' + os + ' bytes not 00h)'); }
+    if (fr) { img.fill(0, OS_FRAG[0], OS_FRAG[1]); notes.push('block 22 bytes 0500h-0DFFh (a copy of OS memory that Save Sequences writes; no Load reads it) cleared'); }
+    var hi = nonzero(img, 136 * BLK, SIZE);
+    if (hi) notes.push('blocks 136-159 hold ' + hi + ' bytes not 00h: no SP-1200 function uses them, and SAVE leaves them out');
+    return notes;
+  }
+
+  // SP1200DK, data only: F = 12, N = 124, block 22's OS fragment as 00h
+  function write(img) {
+    var out = new Uint8Array(16 + BLK * N_SAVE), i;
+    for (i = 0; i < 8; i++) out[i] = MAGIC.charCodeAt(i);
+    out[8] = 1; out[9] = 0; out[10] = F_SAVE & 255; out[11] = F_SAVE >> 8; out[12] = N_SAVE & 255; out[13] = N_SAVE >> 8;
+    out.set(img.subarray(F_SAVE * BLK, (F_SAVE + N_SAVE) * BLK), 16);
+    out.fill(0, 16 + OS_FRAG[0] - F_SAVE * BLK, 16 + OS_FRAG[1] - F_SAVE * BLK);
+    return out;
+  }
+  function readDk(b) {
+    if (b.length < 16) throw err('bad', 'an SP1200DK file shorter than its 16-byte header');
+    if (b[8] !== 1) throw err('bad', 'SP1200DK version ' + b[8] + ': this page reads version 1');
+    var F = b[10] | b[11] << 8, N = b[12] | b[13] << 8;
+    if (F + N > BLOCKS) throw err('bad', 'SP1200DK blocks ' + F + ' to ' + (F + N - 1) + ': past block 159');
+    if (b.length !== 16 + BLK * N) throw err('bad', 'SP1200DK with ' + N + ' blocks should be ' + (16 + BLK * N) + ' bytes, not ' + b.length);
+    var img = new Uint8Array(SIZE);
+    img.set(b.subarray(16), F * BLK);
+    return { img: img, fmt: 'sp1200', notes: ['SP1200DK version 1, blocks ' + F + '-' + (F + N - 1) + (b[9] ? ', flags ' + b[9] : '')] };
+  }
+
+  // ---------------------------------------------------------------- HFE (port of hfe_1_115.py)
+  var SYNC_BITS = '0101111101101001';            // FA 96, LSB first
+  function crc16(d) {                             // x^16 + x^15 + x^2 + 1, reflected, start 0: the Z80 SIO's CRC-16
+    var c = 0;
+    for (var i = 0; i < d.length; i++) { c ^= d[i]; for (var k = 0; k < 8; k++) c = (c & 1) ? (c >>> 1) ^ 0xA001 : c >>> 1; }
+    return c;
+  }
+  function hfeHeader(d) {
+    var w2 = function (o) { return d[o] | d[o + 1] << 8; };
+    return { sig: ascii(d, 0, 8), rev: d[8], tracks: d[9], sides: d[10], encoding: d[11], bitrate: w2(12), rpm: w2(14), tlist: w2(18) };
+  }
+  function trackBytes(d, h, t, side) {
+    var e = h.tlist * 512 + 4 * t, off = d[e] | d[e + 1] << 8, ln = d[e + 2] | d[e + 3] << 8, base = off * 512, out = [];
+    for (var pos = 0; pos < ln; pos += 512) {
+      var take = Math.min(256, Math.floor((ln - pos) / 2)), s = base + pos + 256 * side;
+      for (var i = 0; i < take; i++) out.push(s + i < d.length ? d[s + i] : 0);
+    }
+    return out;
+  }
+  function decodeSide(d, h, t, side) {
+    var raw = trackBytes(d, h, t, side), nc = raw.length * 8, c = new Uint8Array(nc), i, k;
+    for (i = 0; i < raw.length; i++) for (k = 0; k < 8; k++) c[8 * i + k] = (raw[i] >> k) & 1;
+    var s0 = 0, s1 = 0;
+    for (i = 0; i < nc; i++) if (i & 1) s1 += c[i]; else s0 += c[i];
+    var ph = s0 >= s1 ? 0 : 1, f = [];
+    for (i = ph; i < nc; i += 2) f.push(c[i]);
+    var f0 = 0, f1 = 0;
+    for (i = 0; i < f.length; i++) if (i & 1) f1 += f[i]; else f0 += f[i];
+    var cp = f0 >= f1 ? 0 : 1, nClk = Math.ceil((f.length - cp) / 2), nDat = Math.max(0, Math.ceil((f.length - cp - 1) / 2));
+    var n = Math.min(nClk, nDat), bits = new Array(n);
+    for (i = 0; i < n; i++) bits[i] = f[cp + 1 + 2 * i] ? '1' : '0';
+    var s = bits.join(''), a = s.indexOf(SYNC_BITS), j = a >= 0 ? s.indexOf(SYNC_BITS, a + 1) : -1;
+    if (j < 0) return null;
+    var nb = Math.floor((s.length - j - 16) / 8), B = new Uint8Array(Math.max(0, nb));
+    for (i = 0; i < nb; i++) { var v = 0, o = j + 16 + 8 * i; for (k = 0; k < 8; k++) if (s.charCodeAt(o + k) === 49) v |= 1 << k; B[i] = v; }
+    if (B.length < BLK) return { data: B, ok: false, crcOk: false };
+    var data = B.subarray(0, BLK), crc = B.length >= BLK + 2 ? B[BLK] | B[BLK + 1] << 8 : -1;
+    return { data: data, ok: true, crcOk: crc === crc16(data) };
+  }
+  // the whole HFE -> 573,440 bytes (blocks without 3,584 data bytes read as 00h); returns {img, bad, crcBad}
+  function hfeImage(d) {
+    var h = hfeHeader(d);
+    if (h.sig !== 'HXCPICFE') throw err('bad', 'not an HFE file');
+    var img = new Uint8Array(SIZE), bad = [], crcBad = [];
+    for (var kb = 0; kb < BLOCKS; kb++) {
+      var t = kb >> 1, sd = kb & 1;
+      if (t >= h.tracks || sd >= h.sides) { bad.push(kb); continue; }
+      var r = decodeSide(d, h, t, sd);
+      if (!r || !r.ok) { bad.push(kb); continue; }
+      img.set(r.data, kb * BLK);
+      if (!r.crcOk) crcBad.push(kb);
+    }
+    return { img: img, bad: bad, crcBad: crcBad, header: h };
+  }
+
+  // what a file is, by its content: 'sp1200' ("SP1200DK"), 'hfe' ("HXCPICFE"), 'img' (headerless), else null
+  function kind(b) {
+    if (ascii(b, 0, 8) === MAGIC) return 'sp1200';
+    if (ascii(b, 0, 8) === 'HXCPICFE') return 'hfe';
+    if (b.length === SIZE && !isType(b[0])) return 'img';
+    return null;
+  }
+  // an SP-12 file, by its content (as file-core tells them apart), else null
+  function sp12Kind(b) {
+    if (ascii(b, 0, 8) === 'SP12DISK') return 'the SP-12 MIDI Disk page\'s .sp12';
+    if (b.length > 2 && b[0] === 0x00 && b[1] === 0x01) return 'EMXP\'s .SP12 / .SQ12';
+    if (b.length && isType(b[0])) return 'an SP-12 disk file';
+    if (b.length % 293 === 0 && b.length) {             // the SP12 app's .SPLB12 / .SPLQ12: packed blocks; first byte 17h / 18h / 1Ah
+      if (isType(SP12.unpack(b, 0)[0])) return 'the SP12 app\'s .SPLB12 / .SPLQ12';
+    }
+    return null;
+  }
+  // bytes -> {img (573,440 bytes, OS blocks and fragment cleared), fmt, notes}; throws (e.kind 'sp12' for an SP-12 file)
+  function read(bytes) {
+    var b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), got, k = kind(b);
+    if (k === 'sp1200') got = readDk(b);
+    else if (k === 'hfe') {
+      var h = hfeImage(b);
+      got = { img: h.img, fmt: 'hfe', notes: ['HFE, ' + h.header.tracks + ' tracks x ' + h.header.sides + ' sides' +
+        (h.bad.length ? '; blocks without data (read as 00h): ' + h.bad.join(' ') : '') + (h.crcBad.length ? '; CRC errors in blocks ' + h.crcBad.join(' ') : '; every CRC good')],
+        bad: h.bad, crcBad: h.crcBad };
+    } else if (k === 'img') {
+      got = { img: new Uint8Array(b), fmt: 'img', notes: ['a headerless 573,440-byte image, read as an SP-1200 disk (160 blocks of 3,584 bytes)'] };
+    } else {
+      var s = sp12Kind(b);
+      if (s) throw err('sp12', 'an SP-12 file (' + s + ')');
+      throw err('bad', 'not an SP-1200 disk file (' + b.length + ' bytes; no "SP1200DK" or "HXCPICFE" at the start, not 573,440 bytes)');
+    }
+    got.notes = got.notes.concat(disregard(got.img));
+    return got;
+  }
+
+  // ---------------------------------------------------------------- the disk as the SP-1200's memory
+  // CPU memory as Load All leaves it: 6F00h-FFFFh from blocks 12-22, 6B30h-6EFDh from block 23, 6EFEh = FFFFh (the RAM
+  // top word, as on every HxC disk's block 23)
+  function ramOf(img) {
+    var ram = new Uint8Array(0x10000);
+    ram.set(img.subarray(12 * BLK, 12 * BLK + 0x9100), 0x6F00);
+    ram.set(img.subarray(23 * BLK, 23 * BLK + 974), 0x6B30);
+    ram[0x6EFE] = 0xFF; ram[0x6EFF] = 0xFF;
+    return ram;
+  }
+  // sound bank b as Load All reads it: 65,536 positions, 3 bytes a pair (98,304 bytes; 3,552 from each block, 2,400 from the last)
+  function bankOf(img, b) {
+    var out = new Uint8Array(STREAM), k0 = BANK_BLOCK0[b];
+    for (var k = 0; k < 28; k++) {
+      var take = Math.min(3552, STREAM - 3552 * k);
+      out.set(img.subarray((k0 + k) * BLK, (k0 + k) * BLK + take), 3552 * k);
+    }
+    return out;
+  }
+  function nameOf(ram, n) {
+    var s = '';
+    for (var i = 0; i < 6; i++) { var c = ram[0x6B30 + 6 * n + i] & 0x7F; s += c >= 0x20 && c <= 0x7E ? String.fromCharCode(c) : ' '; }
+    return s.replace(/\s+$/, '').replace(/^\s+/, '');
+  }
+  function padName(n) { return 'DCBA'.charAt(n >> 3) + ((n & 7) + 1); }     // the SP-1200's own name for an unnamed sound
+
+  // ---------------------------------------------------------------- SP-1200 -> SP-12 (d_convert_1_116.py)
+  // An empty sound as the SP-12 leaves it (d_convert EMPTY_FORM): region 0000h / 0000h, descriptor bytes 1-9 =
+  // 80 0000 FDFF 0000 FDFF, byte 0 = (n AND 1) OR 1Eh (3.x's form, so 3.x's Verify agrees); with the first words cleared
+  // for a sound emptied in the stock subset
+  var EMPTY_DESC = [0x80, 0x00, 0x00, 0xFD, 0xFF, 0x00, 0x00, 0xFD, 0xFF];
+  function emptySound(hdr, n, clearFirst) {
+    var i;
+    for (i = 0; i < 4; i++) hdr[0x6BF0 + 4 * n - T0 + i] = 0;
+    hdr[0x6C7E + 10 * n - T0] = (n & 1) | 0x1E;
+    for (i = 0; i < 9; i++) hdr[0x6C7F + 10 * n - T0 + i] = EMPTY_DESC[i];
+    if (clearFirst) for (i = 0; i < 10; i++) hdr[0x6DBE + 10 * n - T0 + i] = 0;
+  }
+  // m20 BANK_FREE_AT for banks 0 / 1: the highest region start + length (16-bit) of the bank's sounds with memory
+  function highestEnd(hdr, bank) {
+    var e = 0;
+    for (var n = 0; n < 32; n++) {
+      if ((hdr[0x6C7F + 10 * n - T0] & 7) === bank && w(hdr, 0x6BF2 + 4 * n - T0)) e = Math.max(e, (w(hdr, 0x6BF0 + 4 * n - T0) + w(hdr, 0x6BF2 + 4 * n - T0)) & 0xFFFF);
+    }
+    return e;
+  }
+  function toBlocks(f) { var out = []; for (var i = 0; i < f.length; i += 256) out.push(f.slice(i, i + 256)); return out; }
+  function concat(blocks) {
+    var f = new Uint8Array(256 * blocks.length);
+    for (var i = 0; i < blocks.length; i++) f.set(blocks[i].subarray(0, 256), 256 * i);
+    return f;
+  }
+  function soundsOf(ram) {
+    var out = [];
+    for (var n = 0; n < 32; n++) {
+      var len = w(ram, 0x6BF2 + 4 * n);
+      out.push({ n: n, name: nameOf(ram, n), pad: padName(n), start: w(ram, 0x6BF0 + 4 * n), len: len, bank: ram[0x6C7F + 10 * n] & 7, seconds: len / RATE });
+    }
+    return out;
+  }
+  function seqFile(ram) {
+    var first = w(ram, 0x6F00), last = w(ram, 0x6F02);
+    var L = (first - 0x6EFE) + (0xFFFF - last), nblk = 2 + ((L - 255) >> 8), f = new Uint8Array(256 * nblk);
+    f[0] = 0x17;
+    f.set(ram.subarray(0x6EFE, first), 1);
+    f.set(ram.subarray(last + 1, 0x10000), 1 + first - 0x6EFE);
+    var segs = 0, songs = 0;
+    for (var k = 0; k < 100; k++) { if (ram[0x6F05 + 2 * k]) segs++; if (w(ram, 0x6FCC + 2 * k)) songs++; }
+    return { blocks: toBlocks(f), first: first, last: last, seqBytes: first - 0x7194, songBytes: 0xFFFF - last, segs: segs, songs: songs,
+             standardFits: (first - 0x7194) + (0xFFFF - last) <= 0x9FFF + 1 - 0x7194 };
+  }
+  function sndFile(img, ram, mode) {
+    var hdr = new Uint8Array(ram.subarray(T0, T1)), snds = soundsOf(ram), used = [], n, b;
+    snds.forEach(function (x) { if (x.len && used.indexOf(x.bank) < 0) used.push(x.bank); });
+    used.sort(function (a, c) { return a - c; });
+    var typ = mode === 'stock' || used.every(function (x) { return x === 6 || x === 7; }) ? 0x18 : 0x1A;
+    var emptied = [], normalised = [];
+    snds.forEach(function (x) {
+      if (x.bank >= 2) return;
+      if (x.len && typ === 0x18) { emptied.push(x.n); emptySound(hdr, x.n, true); }   // data in bank 0 / 1: no place in an 18h file
+      else if (!x.len) {                                                              // already empty: in the SP-12's form
+        var before = hdr.slice(0);
+        emptySound(hdr, x.n, false);
+        for (var i = 0; i < hdr.length; i++) if (hdr[i] !== before[i]) { normalised.push(x.n); break; }
+      }
+    });
+    hdr[0x6C7C - T0] = 0;                        // SND_LAST_SAMPLED: Load Sounds clears it on the SP-12 (3C93)
+    for (var a = 0x6C70; a < 0x6C78; a++) hdr[a - T0] = 0;   // banks 2-5 free words (the SP-1200's 0 / 1 sit at 6C74h / 6C76h)
+    var order = typ === 0x18 ? [7, 6] : [7, 6, 5, 4, 3, 2, 1, 0], secs = [], total = 1024;
+    order.forEach(function (bb) {
+      var fr = bb < 2 ? (typ === 0x1A ? highestEnd(hdr, bb) : 0) : w(hdr, 0x6C6C + 2 * bb - T0), nb = SP12.fcb(fr);
+      if (nb) { secs.push({ bank: bb, free: fr, blocks: nb }); total += 256 * nb; }
+    });
+    var f = new Uint8Array(total), pos = 1024;
+    f[0] = typ; f.set(hdr, 1); f.set(ram.subarray(0x6EFE, 0x6FEF), 783);   // 241 bytes: RAM 6EFEh-6FEEh, as Save Sounds copies them
+    secs.forEach(function (s) {
+      var data = bankOf(img, s.bank), take = Math.min(256 * s.blocks, STREAM);
+      f.set(data.subarray(0, take), pos);
+      pos += 256 * s.blocks;
+    });
+    for (n = 0; n < 32; n++) snds[n].kept = snds[n].len > 0 && emptied.indexOf(n) < 0;
+    return { blocks: toBlocks(f), type: typ, used: used, emptied: emptied, normalised: normalised, lastSampledWas: ram[0x6C7C],
+             sections: secs, sounds: snds, withMemory: snds.filter(function (x) { return x.kept; }).length };
+  }
+  // img (573,440 bytes) -> {seq: {blocks, ...} | null, snd: {blocks, ...} | null, why: {seq, snd}, sounds (the disk's)}
+  // mode 'auto' (18h or 1Ah) or 'stock' (18h, banks 6 / 7 only)
+  function toSp12(img, mode) {
+    var ram = ramOf(img), res = { seq: null, snd: null, why: { seq: '', snd: '' }, sounds: soundsOf(ram) };
+    if (!nonzero(img, 12 * BLK, 12 * BLK + 0x9100)) res.why.seq = 'no sequences on the disk (blocks 12-22 hold only 00h)';
+    else {
+      var first = w(ram, 0x6F00), last = w(ram, 0x6F02);
+      if (!(0x7194 <= first && first <= last + 1 && last + 1 <= 0x10000)) res.why.seq = 'the sequence memory pointers (6F00h = ' + h4(first) + 'h, 6F02h = ' + h4(last) + 'h) are not valid';
+      else res.seq = seqFile(ram);
+    }
+    if (!nonzero(img, 23 * BLK, 23 * BLK + 974)) res.why.snd = 'no sounds on the disk (block 23 holds only 00h)';
+    else res.snd = sndFile(img, ram, mode === 'stock' ? 'stock' : 'auto');
+    return res;
+  }
+
+  // ---------------------------------------------------------------- SP-12 -> SP-1200 (the import)
+  // a disk image after a save of CPU memory 6B30h + 0E00h (block 23) or of bank b (28 blocks: block k = the bank's bytes
+  // from position 2,368k on, 3,584 of them, wrapping at the bank's end), as b_flows_1_117 models Save Sounds (PROVEN by
+  // T1 of Session 1.118 on OS 1.3)
+  function saveBank(out, b, stream) {
+    var k0 = BANK_BLOCK0[b];
+    for (var k = 0; k < 28; k++) for (var i = 0; i < BLK; i++) out[(k0 + k) * BLK + i] = stream[(3552 * k + i) % STREAM];
+  }
+  // a sequence file (blocks of a type 17h file) into the disk: a new image and what happened
+  function importSeq(img, blocks) {
+    var f = concat(blocks);
+    if (f[0] !== 0x17) throw err('bad', 'not a sequence file (type ' + h2(f[0]) + 'h)');
+    var top = w(f, 1), first = w(f, 3), last = w(f, 5), lo = first - 0x6EFE, hiN = top - last;
+    if (!(0x7194 <= first && first <= last + 1 && last <= top && top <= 0xFFFF && f.length >= 1 + lo + hiN))
+      throw err('bad', 'a sequence file whose memory pointers (top ' + h4(top) + 'h, 6F00h = ' + h4(first) + 'h, 6F02h = ' + h4(last) + 'h) do not fit');
+    var ram = new Uint8Array(0x10000), newLast = 0xFFFF - hiN, up = ((0xFFFF - top) >> 8) & 0xFF, moved = 0, k;
+    ram.set(f.subarray(3, 1 + lo), 0x6F00);                     // 6F00h .. first - 1 (6F00h, 6F02h, the pointers, the segments)
+    ram.set(f.subarray(1 + lo, 1 + lo + hiN), newLast + 1);    // the songs, at the top of memory
+    put(ram, 0x6F02, newLast);
+    if (up) for (k = 0; k < 100; k++) if (w(ram, 0x6FCC + 2 * k)) { ram[0x6FCD + 2 * k] = (ram[0x6FCD + 2 * k] + up) & 255; moved++; }
+    var out = new Uint8Array(img);
+    out.set(ram.subarray(0x6F00, 0x10000), 12 * BLK);           // Save Sequences: 9A00h bytes from 6F00h; past FFFFh 00h
+    out.fill(0, 12 * BLK + 0x9100, 23 * BLK);
+    var segs = 0, songs = 0;
+    for (k = 0; k < 100; k++) { if (ram[0x6F05 + 2 * k]) segs++; if (w(ram, 0x6FCC + 2 * k)) songs++; }
+    return { img: out, top: top, first: first, last: newLast, up: up, moved: moved, segs: segs, songs: songs,
+             seqBytes: first - 0x7194, songBytes: hiN };
+  }
+  // the SP-12's sections of a sound file: 18h banks 7, 6; 1Ah banks 7 .. 0 (banks 0 / 1 by m20's BANK_FREE_AT)
+  function sections(f) {
+    var typ = f[0], hdr = f.subarray(1, 783), order = typ === 0x18 ? [7, 6] : [7, 6, 5, 4, 3, 2, 1, 0], out = [], pos = 1024;
+    order.forEach(function (b) {
+      var fr = b < 2 ? (typ === 0x1A ? highestEnd(hdr, b) : 0) : w(hdr, 0x6C6C + 2 * b - T0), nb = SP12.fcb(fr);
+      if (nb) { out.push({ bank: b, free: fr, blocks: nb, pos: pos }); pos += 256 * nb; }
+    });
+    return { list: out, end: pos };
+  }
+  var BOOT_EMPTY = [0x17, 0x80, 0x00, 0x00, 0xFD, 0xFF, 0x00, 0x00, 0xFD, 0xFF];   // the boot ROM's empty sound (0A19h-0A48h)
+  function importSnd(img, blocks) {
+    var f = concat(blocks), typ = f[0], n, i;
+    if (typ !== 0x18 && typ !== 0x1A) throw err('bad', 'not a sound file (type ' + h2(typ) + 'h)');
+    var sec = sections(f);
+    if (f.length < sec.end) throw err('bad', 'a sound file of ' + blocks.length + ' blocks whose tables need ' + (sec.end / 256) + ' blocks');
+    var t = new Uint8Array(f.subarray(1, 783)), left = [], kept = [];
+    for (n = 0; n < 32; n++) {
+      var bank = t[0x6C7F + 10 * n - T0] & 7, len = w(t, 0x6BF2 + 4 * n - T0);
+      var out = typ === 0x18 ? !(t[0x6C7F + 10 * n - T0] & 4) : (bank >= 2 && bank <= 5);
+      if (out) {
+        if (len) left.push({ n: n, bank: bank, len: len, seconds: len / RATE, why: typ === 0x18 ? 'a factory sound of stock v2.6 (ROM): no data in the file' : 'bank ' + bank + ': the SP-1200 has banks 0, 1, 6 and 7' });
+        for (i = 0; i < 4; i++) t[0x6BF0 + 4 * n - T0 + i] = 0;
+        for (i = 0; i < 10; i++) t[0x6C7E + 10 * n - T0 + i] = BOOT_EMPTY[i];
+      } else if (len) kept.push({ n: n, pad: padName(n), bank: bank, len: len, start: w(t, 0x6BF0 + 4 * n - T0), seconds: len / RATE });
+    }
+    put(t, 0x6C70 - T0, 0); put(t, 0x6C72 - T0, 0);
+    put(t, 0x6C74 - T0, highestEnd(t, 0)); put(t, 0x6C76 - T0, highestEnd(t, 1));
+    t[0x6C7C - T0] = 0xFF;                                       // SND_LAST_SAMPLED, as the boot ROM sets it (098Ah)
+    var ram = ramOf(img);
+    for (n = 0; n < 32; n++) {
+      var nm = padName(n) + '    ';
+      for (i = 0; i < 6; i++) ram[0x6B30 + 6 * n + i] = nm.charCodeAt(i) | (i < 3 ? 0x80 : 0);
+    }
+    ram.set(t, T0);
+    var res = new Uint8Array(img), dropped = [];
+    res.set(ram.subarray(0x6B30, 0x6B30 + BLK), 23 * BLK);      // Save Sounds: 0E00h bytes from 6B30h
+    BANKS.forEach(function (b) {
+      var s = new Uint8Array(STREAM);
+      sec.list.forEach(function (x) { if (x.bank === b) s.set(f.subarray(x.pos, x.pos + Math.min(256 * x.blocks, STREAM)), 0); });
+      saveBank(res, b, s);
+    });
+    sec.list.forEach(function (x) { if (BANKS.indexOf(x.bank) < 0) dropped.push(x); });
+    return { img: res, type: typ, sounds: kept, left: left, sections: sec.list, dropped: dropped };
+  }
+
+  return { read: read, write: write, kind: kind, hfeImage: hfeImage, crc16: crc16, disregard: disregard, sp12Kind: sp12Kind,
+           toSp12: toSp12, importSeq: importSeq, importSnd: importSnd, padName: padName, ramOf: ramOf, bankOf: bankOf,
+           BLK: BLK, SIZE: SIZE, F_SAVE: F_SAVE, N_SAVE: N_SAVE, OS_FRAG: OS_FRAG, MAGIC: MAGIC, RATE: RATE };
+})();
+</script>
+
+<script id="hfe1200">
+// Session 1.121 Part B (owner; design 1.117 D4): the HFE writer, the port of SP1200/work/hfe_write_1_121.py (the
+// reference, with its proofs: generate() = the blank disk dska0002.hfe of the HxC pack byte for byte; writing each of
+// the pack's 20 distinct disks' images gives back its own HFE file byte for byte; the 1.115 reader reads every written
+// file back with good CRCs). The layout is that of a real formatted SP-1200 disk (dska0002, every block 00h):
+//   - HFE v1: header ("HXCPICFE", rev 0, 80 tracks, 2 sides, encoding 3, bit rate 312, rpm 0, interface 11, dnu 1,
+//     track list at block 1, the rest FFh); track list (track t at block 2 + 62t, 31,250 bytes); each track 62 blocks
+//     of 512 bytes, bytes 0-255 side 0 and 256-511 side 1; a side = 15,625 bytes, cells LSB first; the rest AAh.
+//   - FM: side byte i holds data bits 2i (bit 3) and 2i + 1 (bit 7), clock bits 1 and 5 (always 1): 0x22 | d0 << 3 | d1 << 7.
+//   - a side's bits: 160 ones, 00 00 00 00, sync FA 96, block number, its CRC-16 (low, high), 00, FF x 8, 00 x 4, sync
+//     FA 96, the 3,584 data bytes (from side byte 176), their CRC-16 (low, high), 00 00, ones to the end.
+//   - block n = track n >> 1, side n & 1.
+// write(img) = the template with every block's data and CRC written into its data cells; nothing else changes.
+var SP1200HFE = (function () {
+  'use strict';
+  var BLK = 3584, TRACKS = 80, SIDES = 2, SIDE_BYTES = 15625, TRACK_BLOCKS = 62, FIRST = 176;
+  var SIZE = (2 + TRACKS * TRACK_BLOCKS) * 512;              // 2,540,544 bytes
+  var tpl = null;
+  function off(t, s, i) { return (2 + TRACK_BLOCKS * t) * 512 + (i >> 8) * 512 + 256 * s + (i & 255); }
+  function put(out, t, s, i, v) {                          // byte v as 4 side bytes from side byte i (data cells only)
+    for (var k = 0; k < 8; k += 2) { var o = off(t, s, i + (k >> 1)); out[o] = (out[o] & 0x77) | ((v >> k) & 1) << 3 | ((v >> (k + 1)) & 1) << 7; }
+  }
+  function field(img, n) {                                 // block n's 3,584 bytes (00h past the image's end) and CRC
+    var d = new Uint8Array(BLK + 2), from = n * BLK;
+    if (img && from < img.length) d.set(img.subarray(from, Math.min(from + BLK, img.length)));
+    var c = SP1200File.crc16(d.subarray(0, BLK));
+    d[BLK] = c & 255; d[BLK + 1] = c >> 8;
+    return d;
+  }
+  // the blank formatted disk, from the layout alone (no file needed); kept after the first call
+  function template() {
+    if (tpl) return tpl;
+    var out = new Uint8Array(SIZE), t, s, n, i, c, pre;
+    out.fill(0xFF, 0, 1024); out.fill(0xAA, 1024);
+    'HXCPICFE'.split('').forEach(function (ch, j) { out[j] = ch.charCodeAt(0); });
+    out.set([0, TRACKS, SIDES, 3, 312 & 255, 312 >> 8, 0, 0, 11, 1, 1, 0], 8);
+    for (t = 0; t < TRACKS; t++) { n = 2 + TRACK_BLOCKS * t; out.set([n & 255, n >> 8, 31250 & 255, 31250 >> 8], 512 + 4 * t); }
+    for (t = 0; t < TRACKS; t++) for (s = 0; s < SIDES; s++) {
+      n = 2 * t + s; c = SP1200File.crc16(new Uint8Array([n]));
+      pre = [0, 0, 0, 0, 0xFA, 0x96, n, c & 255, c >> 8, 0, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0xFA, 0x96];
+      for (i = 0; i < SIDE_BYTES; i++) out[off(t, s, i)] = 0xAA;            // all ones
+      for (i = 0; i < pre.length; i++) put(out, t, s, 80 + 4 * i, pre[i]);
+      var f = field(null, n);
+      for (i = 0; i < f.length + 2; i++) put(out, t, s, FIRST + 4 * i, i < f.length ? f[i] : 0);
+    }
+    tpl = out;
+    return tpl;
+  }
+  // img: 160 x 3,584 bytes (shorter: 00h to the end) -> the HFE file
+  function write(img) {
+    var out = new Uint8Array(template()), t, s, i, f;
+    for (t = 0; t < TRACKS; t++) for (s = 0; s < SIDES; s++) {
+      f = field(img, 2 * t + s);
+      for (i = 0; i < f.length; i++) put(out, t, s, FIRST + 4 * i, f[i]);
+    }
+    return out;
+  }
+  return { write: write, template: template, SIZE: SIZE };
+})();
+</script>
+
+<script id="catalog1200">
+'use strict';
+// ===================================================================================== SP-1200 MIDI Disk, the catalog
+// Read as the SP-1200 reads it (OS 1.2 / 1.3 listing, PROVEN; Session 1.119 Part B):
+//   Catalog Sequences (Disk 7, 52F3h): FDh bytes of block 12 (RAM 6F00h-6FFCh, table 5A4Fh); segment k (00-99) is listed
+//     when the LOW byte of its address word (6F04h + 2k) is not 0 (530Ah). The sequencer itself takes a segment as empty
+//     when the HIGH byte is 0 (the SP-12's rule in v2.6, RFI-030; the same code here): the two can disagree (an
+//     address 00xxh is listed but empty), and the page marks those segments.
+//   A segment's size (LIKELY, from the addresses alone): from its address to the next higher one, the last to the end
+//     of the segment data (the word at 6F00h).
+//   Catalog Sounds (Disk 8, 5273h): the regions (block 23 bytes C0h + 4n: start, length) and the names (block 23 bytes
+//     6n, 6 characters); sound n (0-31) is listed when its length word is not 0 (528Ah). The catalog prints only the
+//     name's characters with bit 7 set (0911h-0926h): the short name; the full name is the 6 characters, bit 7 off.
+//   The memory bank of sound n: block 23 byte 014Eh + 10n + 1, bits 2-0 (0, 1, 6 or 7). Seconds: length / 26,042.
+var SP1200Cat = (function () {
+  var BLK = 3584, RATE = 26042;
+  function word(a, o) { return a[o] | a[o + 1] << 8; }
+  function read(img) {
+    var s = 12 * BLK, t = 23 * BLK, i, n;
+    var empty = true;
+    for (i = 12 * BLK; i < 136 * BLK && empty; i++) if (img[i]) empty = false;
+    var free = word(img, s), segs = [], starts = [];
+    for (n = 0; n < 100; n++) {
+      var p = word(img, s + 4 + 2 * n);
+      segs.push({ n: n, addr: p, listed: (p & 0xFF) !== 0, data: (p >> 8) !== 0, bytes: null });
+      if (p >> 8) starts.push(p);
+    }
+    starts.sort(function (a, b) { return a - b; });
+    segs.forEach(function (x) {
+      if (!x.data) return;
+      var next = free;
+      for (var k = 0; k < starts.length; k++) if (starts[k] > x.addr) { next = starts[k]; break; }
+      x.bytes = next > x.addr ? next - x.addr : null;
+    });
+    var snds = [], secs = 0;
+    for (n = 0; n < 32; n++) {
+      var len = word(img, t + 0xC2 + 4 * n), st = word(img, t + 0xC0 + 4 * n), full = '', short = '';
+      for (i = 0; i < 6; i++) {
+        var c = img[t + 6 * n + i], ch = String.fromCharCode(c & 0x7F);
+        if ((c & 0x7F) < 0x20 || (c & 0x7F) > 0x7E) ch = ' ';
+        full += ch; if (c & 0x80) short += ch;
+      }
+      var x = { n: n, name: full, short: short, start: st, length: len, bank: img[t + 0x14E + 10 * n + 1] & 7, seconds: len / RATE, listed: len !== 0 };
+      if (x.listed) secs += x.seconds;
+      snds.push(x);
+    }
+    var listed = segs.filter(function (x) { return x.listed; }).length;
+    return { empty: empty, segs: segs, sounds: snds, segsListed: listed,
+             segsData: segs.filter(function (x) { return x.data; }).length,
+             odd: segs.filter(function (x) { return x.listed !== x.data; }).map(function (x) { return x.n; }),
+             sndsListed: snds.filter(function (x) { return x.listed; }).length, seconds: secs, segEnd: free };
+  }
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  return { read: read, RATE: RATE, two: two };
+})();
+</script>
+
+<script id="page">
+'use strict';
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var PAGE_VERSION = '1.0';
+  var T0 = performance.now();
+  var BUSY_MS = 5000;                  // a function counts as running while the SP-1200 sent something in the last 5 s
+  var LS = { in: 'sp1200mididisk.in', out: 'sp1200mididisk.out' };
+  var OLD_PROTECT = 'sp1200mididisk.protect';   // PROTECT's lamp (page 1.0 of Session 1.119), removed in Session 1.120
+  var LCD = SP1200Lcd.S;
+  // the SP-1200 drive (the disk image); Session 1.121: it alone answers, and only Software Rev 1.3 (owner, RFI-125)
+  var drive = new SP1200.Drive1200();
+  var access = null, input = null, output = null;
+  var entries = [], viewQueue = [], VIEW_MAX = 400;
+  var st = {
+    midi: navigator.requestMIDIAccess ? 'off' : 'none',   // 'none' | 'off' | 'asking' | 'refused' | 'on'
+    lastIn: -1e9, litIn: 0, litOut: 0,
+    fn: null,                // the function running: {id, reads, writes, kinds, line, ended, kept}
+    fnId: 0,
+    screen: null,            // [l1, l2]: a result or a problem, kept until the next function or key
+    notice: null, noticeUntil: 0,
+    unsaved: false,          // the disk holds data that are in no file (the SAVE lamp)
+    name: '',                // the file the disk came from (LOAD) or went to (SAVE); '' after NEW or a save from the SP-1200
+    ver: 0, dirty: false,    // ver: bumped on every change of the disk; dirty: not yet in browser storage
+    prev: null, prevDirty: false,   // the disk before NEW / LOAD / a save from the SP-1200 replaced it with data in no file (UNDO)
+    catOpen: false, logOpen: false, catShown: -1,
+    storage: true
+  };
+
+  // ------------------------------------------------------------------------------------------- small helpers
+  function ms(t) { return (t - T0).toFixed(1); }
+  function lsGet(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { window.localStorage.setItem(k, v); } catch (e) { /* storage blocked: fine */ } }
+  function announce(text) { var a = $('announce'); a.textContent = ''; setTimeout(function () { a.textContent = text; }, 30); }
+  function notice(lines, sec) { st.notice = lines; st.noticeUntil = performance.now() + 1000 * (sec || 5); st.screen = null; }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+  function info(text) { logE('INFO', null, text, performance.now()); }
+  var cat = { ver: -1, c: null };
+  function catalog() { if (cat.ver !== st.ver) { cat.c = SP1200Cat.read(drive.img); cat.ver = st.ver; } return cat.c; }
+  function changed() { st.ver++; st.dirty = true; }
+  function busy(now) { return !!st.fn && !st.fn.ended && now - st.lastIn < BUSY_MS; }
+  function dismiss() { st.screen = null; }
+  function isEmpty(img) { for (var i = 12 * SP1200.BLK; i < 136 * SP1200.BLK; i++) if (img[i]) return false; return true; }
+  // before the disk is replaced: data that are in no file are kept as the previous disk (UNDO in the log)
+  function keepPrev(why) {
+    if (!st.unsaved || isEmpty(drive.img)) return;
+    st.prev = { img: new Uint8Array(drive.img), unsaved: true, name: st.name, at: Date.now(), why: why }; st.prevDirty = true;
+    logE('WARN', null, why + ' replaced a disk that held data in no file: it is kept, UNDO (in this log) brings it back', performance.now());
+  }
+  function setDisk(img, unsaved, name) { drive.setImage(img); st.unsaved = !!unsaved && !isEmpty(drive.img); st.name = name || ''; changed(); }
+
+  // ------------------------------------------------------------------------------------------- the display
+  function lcdCells(e) {
+    var frag = document.createDocumentFragment(), cs = [];
+    for (var i = 0; i < 32; i++) { var c = document.createElement('span'); c.textContent = ' '; frag.appendChild(c); cs.push(c); }
+    e.appendChild(frag);
+    return { el: e, cells: cs, all: null };
+  }
+  var shown = ['', ''];
+  var mainLcd = lcdCells($('lcd'));
+  var pinLcd = lcdCells($('lcd-pin'));
+  function isPhone() { return window.matchMedia && window.matchMedia('(max-width: 640px)').matches; }
+  function pinCheck() {
+    var p = $('pin-lcd'), want = st.catOpen && isPhone() && $('lcd').getBoundingClientRect().bottom < 0;
+    if (p.hidden === !want) return;
+    p.hidden = !want; document.body.classList.toggle('lcd-pinned', want);
+  }
+  window.addEventListener('scroll', pinCheck, { passive: true });
+  function pad16(s) { s = String(s || ''); return (s + '                ').slice(0, 16); }
+  function paint(L, all) {
+    if (L.all === all) return;
+    L.all = all;
+    for (var i = 0; i < 32; i++) { var ch = all.charAt(i), c = L.cells[i]; if (c.getAttribute('data-c') !== ch) { c.setAttribute('data-c', ch); c.textContent = ch; } }
+  }
+  function showLcd(lines) {
+    var a = pad16(lines[0]), b = pad16(lines[1]);
+    paint(mainLcd, a + b); paint(pinLcd, a + b);
+    if (a === shown[0] && b === shown[1]) return;
+    shown = [a, b];
+    $('lcd').setAttribute('aria-label', 'Display: ' + a.trim() + (b.trim() ? '. ' + b.trim() : ''));
+  }
+  function screenNow(now) {
+    if (st.midi === 'none') return LCD.noMidi();
+    if (busy(now)) return st.fn.line;
+    if (st.fn && !st.fn.ended && !st.fn.closed) {        // no 01h for 5 s: the SP-1200 stopped (NO, or a cable)
+      st.fn.closed = true;
+      if (st.fn.reads || st.fn.writes) { st.screen = LCD.stopped(); info('the SP-1200 sent nothing for 5 s before the end of its function: stopped'); }
+    }
+    if (st.screen) return st.screen;
+    if (st.notice && now < st.noticeUntil) return st.notice;
+    if (st.midi === 'off') return LCD.idleOff();
+    if (st.midi === 'asking') return LCD.connecting();
+    if (st.midi === 'refused') return LCD.refused();
+    var nIn = 0, nOut = 0;
+    if (access) { access.inputs.forEach(function () { nIn++; }); access.outputs.forEach(function () { nOut++; }); }
+    if (!nIn && !nOut) return LCD.noPorts();
+    if (!input || !output) return LCD.pickPort();
+    return LCD.ready(catalog(), st.name);
+  }
+
+  // ------------------------------------------------------------------------------------------- the function running
+  // What the blocks are, for the screen: 12-22 sequences, 23-135 sounds; the short reads of blocks 12 / 23 that the
+  // catalogs and Load Segment # / Load Sound # make first: the catalog (1.117 D2)
+  function readKind(n, count, first) {
+    var b = Math.floor(n / 14);
+    if (b === 12 && count === 1 && first) return 'catalog';
+    if (b === 23 && count <= 2) return 'catalog';
+    return b <= 22 ? 'seqs' : 'sounds';
+  }
+  function doneWhat(f) {
+    var k = f.kinds;
+    if (f.writes) return k.wseqs && k.wsounds ? 'wrote all' : k.wseqs ? 'wrote seqs' : 'wrote sounds';
+    if (k.seqs && k.sounds) return 'read all';
+    if (k.sounds) return 'read sounds';
+    if (k.seqs) return 'read seqs';
+    if (k.catalog) return 'read catalog';
+    return 'none';
+  }
+  drive.onEvent = function (kind, x) {
+    var f = st.fn;
+    if (kind === 'status') {                  // a status tagged "1200": the SP-1200 with Software Rev 1.3
+      st.fnId++; st.screen = null; st.notice = null;
+      st.fn = f = { id: st.fnId, reads: 0, writes: 0, kinds: {}, line: LCD.start(), ended: false, kept: false };
+      return;
+    }
+    if (kind === 'plain') { st.screen = LCD.notSp1200(); return; }   // no answer sent (drive1200 logged the line)
+    if (!f) return;
+    if (kind === 'read') {
+      var k = readKind(x.n, x.count, f.reads === 0);
+      f.reads++; f.kinds[k] = true; f.readKind = k;
+      f.line = LCD.reading(k, Math.floor(x.n / 14));
+    } else if (kind === 'next') {
+      f.line = LCD.reading(f.readKind, Math.floor(x.n / 14));
+    } else if (kind === 'data') {
+      if (!f.kept) { f.kept = true; keepPrev('A save from the SP-1200'); }
+    } else if (kind === 'write') {
+      var b = Math.floor((x.end - 1) / 14), wk = b <= 22 ? 'seqs' : 'sounds';
+      f.writes++; f.kinds['w' + wk] = true;
+      f.line = LCD.writing(wk, b);
+      st.unsaved = true; st.name = ''; changed();
+    } else if (kind === 'end') {
+      f.ended = true;
+      st.screen = LCD.done(doneWhat(f));
+      if (f.writes) info('the SP-1200 saved ' + (f.kinds.wseqs && f.kinds.wsounds ? 'sequences and sounds' : f.kinds.wseqs ? 'its sequences' : 'its sounds') + ' (' + f.writes + ' writes): the disk is in no file yet (SAVE)');
+    }
+  };
+
+  // ------------------------------------------------------------------------------------------- lamps and keys (every 50 ms)
+  function lamp(id, on) { var e = $(id); if (e && e.classList.contains('on') !== !!on) e.classList.toggle('on', !!on); }
+  var lastKeys = '';
+  function frame() {
+    var now = performance.now();
+    var b = busy(now);
+    showLcd(screenNow(now)); pinCheck();
+    lamp('led-in', now < st.litIn); lamp('led-out', now < st.litOut);
+    lamp('led-connect', st.midi === 'on' && input && output);
+    lamp('led-save', st.unsaved);
+    lamp('led-cat', st.catOpen); lamp('led-log', st.logOpen);
+    var keys = [b, !!st.prev].join();
+    if (keys !== lastKeys) {
+      lastKeys = keys;
+      ['k-new', 'k-load'].forEach(function (id) { $(id).disabled = b; });
+      $('k-undo').disabled = b || !st.prev;
+      $('undo-state').textContent = st.prev ? 'the disk' : 'nothing';
+    }
+    if (st.logOpen) flushLog();
+    if (st.catOpen && st.catShown !== st.ver && !b) renderCatalog();
+    if (!b) persist();
+  }
+
+  // ------------------------------------------------------------------------------------------- MIDI
+  function onMessage(data, t) {
+    var m = data instanceof Uint8Array ? data : new Uint8Array(data), now = performance.now();
+    st.litIn = now + 70;
+    if (!(m.length === 1 && m[0] >= 0xF8)) st.lastIn = now;
+    drive.receive(m, t === undefined ? now : t);
+  }
+  function logE(dir, bytes, text, t) {
+    var e = { t: t, dir: dir, bytes: bytes ? new Uint8Array(bytes) : null, text: text };
+    entries.push(e); viewQueue.push(e);
+    if (viewQueue.length > VIEW_MAX * 2) viewQueue.splice(0, viewQueue.length - VIEW_MAX);
+  }
+  drive.onLog = logE;
+  drive.onSend = function (bytes) {
+    if (!output) {
+      logE('ERR', null, 'no MIDI out chosen: the answer was not sent', performance.now());
+      st.screen = LCD.noOut();
+      return;
+    }
+    try { output.send(bytes); st.litOut = performance.now() + 70; }
+    catch (e) { logE('ERR', null, 'send failed: ' + e.message, performance.now()); st.screen = LCD.sendFail(); }
+  };
+  function fill(sel, ports, want) {
+    sel.textContent = '';
+    var none = document.createElement('option'); none.value = ''; none.textContent = ports.length ? '(choose a port)' : '(no ports found)';
+    sel.appendChild(none);
+    ports.forEach(function (p) { var o = document.createElement('option'); o.value = p.id; o.textContent = p.name + (p.manufacturer ? ' (' + p.manufacturer + ')' : ''); sel.appendChild(o); });
+    sel.value = want || '';
+    sel.disabled = !ports.length;
+  }
+  function byName(map, name) { var hit = null; if (name) map.forEach(function (p) { if (!hit && p.name === name) hit = p; }); return hit; }
+  function setInput(p) {
+    if (input && input !== p) input.onmidimessage = null;
+    input = p || null;
+    if (input) {
+      input.onmidimessage = function (ev) { onMessage(ev.data, ev.timeStamp || performance.now()); };
+      if (input.open) input.open().catch(function () {});
+      lsSet(LS.in, input.name); info('MIDI in: ' + input.name);
+    }
+  }
+  function setOutput(p) {
+    output = p || null;
+    if (output) { if (output.open) output.open().catch(function () {}); lsSet(LS.out, output.name); info('MIDI out: ' + output.name); }
+  }
+  function listPorts() {
+    var ins = [], outs = [];
+    access.inputs.forEach(function (p) { ins.push(p); });
+    access.outputs.forEach(function (p) { outs.push(p); });
+    if (input && !access.inputs.get(input.id)) setInput(null);
+    if (output && !access.outputs.get(output.id)) setOutput(null);
+    if (!input) setInput(byName(access.inputs, lsGet(LS.in)));
+    if (!output) setOutput(byName(access.outputs, lsGet(LS.out)));
+    fill($('sel-in'), ins, input && input.id); fill($('sel-out'), outs, output && output.id);
+  }
+  function connect() {
+    if (!navigator.requestMIDIAccess) { st.midi = 'none'; return; }
+    st.midi = 'asking'; st.screen = null;
+    navigator.requestMIDIAccess({ sysex: true }).then(function (a) {
+      access = a; st.midi = 'on';
+      listPorts();
+      a.onstatechange = function (e) {
+        info('port ' + e.port.name + ': ' + e.port.state + ' / ' + e.port.connection);
+        if (e.port.state === 'disconnected' && ((input && e.port.id === input.id) || (output && e.port.id === output.id))) st.screen = LCD.portLost();
+        listPorts();
+      };
+      info('MIDI with SysEx enabled');
+    }, function (err) {
+      st.midi = 'refused';
+      info('MIDI access refused: ' + (err && err.name ? err.name + ': ' : '') + (err && err.message || err));
+    });
+  }
+  $('sel-in').onchange = function () { setInput(this.value ? access.inputs.get(this.value) : null); if (!this.value) lsSet(LS.in, ''); };
+  $('sel-out').onchange = function () { setOutput(this.value ? access.outputs.get(this.value) : null); if (!this.value) lsSet(LS.out, ''); };
+
+  // ------------------------------------------------------------------------------------------- browser storage (the disk)
+  // IndexedDB 'sp1200-midi-disk' (the SP-12 page's is 'sp12-midi-disk'), store 'disk': 'disk' = {v: 1, file: SP1200DK
+  // bytes (data only, as SAVE writes), unsaved, name, at}; 'prev' = the disk UNDO brings back (+ why).
+  var DB = null;
+  function openDb() {
+    return new Promise(function (res) {
+      try {
+        var r = indexedDB.open('sp1200-midi-disk', 1);
+        r.onupgradeneeded = function () { r.result.createObjectStore('disk'); };
+        r.onsuccess = function () { res(r.result); };
+        r.onerror = r.onblocked = function () { res(null); };
+      } catch (e) { res(null); }
+    });
+  }
+  function dbGet(keys) {
+    return new Promise(function (res) {
+      var out = {};
+      try {
+        var tx = DB.transaction('disk', 'readonly'), s = tx.objectStore('disk');
+        keys.forEach(function (k) { var q = s.get(k); q.onsuccess = function () { out[k] = q.result; }; });
+        tx.oncomplete = function () { res(out); };
+        tx.onerror = tx.onabort = function () { res(out); };
+      } catch (e) { res(out); }
+    });
+  }
+  function dbWrite(ops) {
+    return new Promise(function (res) {
+      try {
+        var tx = DB.transaction('disk', 'readwrite'), s = tx.objectStore('disk');
+        ops.forEach(function (o) { if (o[1]) s.put(o[1], o[0]); else s.delete(o[0]); });
+        tx.oncomplete = function () { res(true); };
+        tx.onerror = tx.onabort = function () { res(false); };
+      } catch (e) { res(false); }
+    });
+  }
+  function record(img, unsaved, name, why) { return { v: 1, file: SP1200File.write(img).buffer, unsaved: !!unsaved, name: name || '', at: Date.now(), why: why || '' }; }
+  var persisting = false;
+  function persist() {
+    if (persisting || !DB) return;
+    var ops = [];
+    if (st.dirty) { st.dirty = false; ops.push(['disk', record(drive.img, st.unsaved, st.name)]); }
+    if (st.prevDirty) { st.prevDirty = false; ops.push(['prev', st.prev ? record(st.prev.img, st.prev.unsaved, st.prev.name, st.prev.why) : null]); }
+    if (!ops.length) return;
+    persisting = true;
+    dbWrite(ops).then(function (ok) {
+      persisting = false;
+      if (!ok) { st.storage = false; info('browser storage refused the disk: it is kept only while the page is open'); }
+    });
+  }
+  function imgOf(r, what) {
+    if (!r || !r.file) return null;
+    try { return SP1200File.read(new Uint8Array(r.file)).img; } catch (e) { info(what + ' in browser storage not readable: ' + e.message); return null; }
+  }
+  function restore(r) {
+    var img = imgOf(r.disk, 'the disk');
+    if (img && st.ver === 0) {
+      drive.setImage(img); st.unsaved = !!r.disk.unsaved && !isEmpty(drive.img); st.name = r.disk.name || ''; st.ver++;
+      if (!isEmpty(drive.img) && !st.notice) notice(LCD.restored(catalog(), st.name), 5);
+    }
+    var p = imgOf(r.prev, 'the previous disk');
+    if (p && !st.prev) st.prev = { img: p, unsaved: !!r.prev.unsaved, name: r.prev.name || '', at: r.prev.at || 0, why: r.prev.why || '' };
+  }
+
+  // ------------------------------------------------------------------------------------------- the disk keys
+  var askResolve = null;
+  function ask(text, yes) {
+    $('ask-text').textContent = text; $('ask-yes-label').textContent = yes || 'Yes';
+    return new Promise(function (res) {
+      askResolve = res;
+      var d = $('dlg-ask');
+      if (d.open) d.close();
+      try { d.showModal(); } catch (e) { info('question shown without a modal dialog: ' + e.message); d.setAttribute('open', ''); }
+      $('k-ask-no').focus();
+    });
+  }
+  function closeAsk(v) { var d = $('dlg-ask'); if (d.open) d.close(); if (askResolve) { var r = askResolve; askResolve = null; r(v); } }
+  $('k-ask-yes').onclick = function () { closeAsk(true); };
+  $('k-ask-no').onclick = function () { closeAsk(false); };
+  $('dlg-ask').addEventListener('cancel', function () { closeAsk(false); });
+
+  function download(name, data, type) {
+    var blob = new Blob([data], { type: type }), a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  }
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function fileName() {
+    var d = new Date();
+    return 'SP1200 ' + d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + ' ' + two(d.getHours()) + two(d.getMinutes()) + '.sp1200';
+  }
+  $('k-new').onclick = function () {
+    dismiss();
+    if (busy(performance.now())) return;
+    var go = function () { keepPrev('NEW'); setDisk(null, false, ''); info('the disk emptied (New)'); notice(LCD.newDisk()); announce('The disk is empty.'); };
+    if (st.unsaved && !isEmpty(drive.img)) ask('The disk holds data that is not in a file yet. Empty it anyway?', 'Empty').then(function (y) { if (y) go(); });
+    else go();
+  };
+  $('k-load').onclick = function () { dismiss(); $('f-disk').click(); };
+  function loadBytes(bytes, name) {
+    var got;
+    if (!SP1200File.kind(bytes)) return import12(bytes, name);           // Session 1.120: an SP-12 file
+    try { got = SP1200File.read(bytes); }
+    catch (e) {
+      info('file ' + name + ' not loaded: ' + e.message);
+      notice(LCD.badFile(), 6);
+      return;
+    }
+    var go = function () {
+      if (busy(performance.now())) { info('file ' + name + ' not loaded: the SP-1200 is using the drive'); return; }
+      keepPrev('LOAD');
+      setDisk(got.img, false, name.replace(/\.(sp1200|hfe|img)$/i, ''));
+      info('file ' + name + ' loaded: ' + got.notes.join('; '));
+      notice(LCD.loaded(catalog(), got.fmt), 6); announce('File loaded.');
+    };
+    if (st.unsaved && !isEmpty(drive.img)) ask('The disk holds data that is not in a file yet. Replace it with ' + name + '?', 'Replace').then(function (y) { if (y) go(); });
+    else go();
+  }
+  // Session 1.120 (owner; plan 1.117 D3): an SP-12 file (file-core: .sp12, .sp12disk, .SPLB12 / .SPLQ12, .SP12, .SQ12)
+  // imported into the disk, as if the SP-1200 had loaded it and saved it (file1200 importSeq / importSnd). Sequences
+  // (17h) replace blocks 12-22 (a standard SP-12's file: songs to the top, 60h added to the song pointers' high bytes, as
+  // E-mu's boot ROM does); sounds (18h / 1Ah) replace block 23 and banks 0, 1, 6, 7 (banks 2-5 and a stock file's ROM
+  // sounds left out and listed; SND_LAST_SAMPLED FFh; the bank 0 / 1 free pointers rebuilt; every sound named as the
+  // SP-1200 names an unnamed one). It asks before it replaces sequences or sounds; the disk is then in no file (SAVE).
+  function h4(v) { return SP12.hex([v >> 8, v & 255]).replace(/ /g, ''); }
+  function sp12Pad(n) { return 'ABCD'.charAt(n >> 3) + ((n & 7) + 1); }
+  function any(a, from, to) { for (var i = from; i < to; i++) if (a[i]) return true; return false; }
+  function import12(bytes, name) {
+    var got, type;
+    try { got = SP12File.read(bytes); }
+    catch (e) { info('file ' + name + ' not loaded: neither an SP-1200 disk nor an SP-12 file (' + e.message + ')'); notice(LCD.badFile(), 6); return; }
+    type = got.blocks.length ? got.blocks[0][0] : -1;
+    var seq = type === 0x17, what = SP12File.NAMES[got.fmt] + ', ' + got.blocks.length + ' blocks, type ' + (type < 0 ? 'none' : SP12.hex([type]) + 'h');
+    var imp = function () { return seq ? SP1200File.importSeq(drive.img, got.blocks) : SP1200File.importSnd(drive.img, got.blocks); };
+    if (!seq && type !== 0x18 && type !== 0x1A) { info('file ' + name + ' not imported: an SP-12 file (' + what + ') that is neither sequences (17h) nor sounds (18h / 1Ah)'); notice(LCD.bad12(), 6); return; }
+    try { imp(); } catch (e) { info('file ' + name + ' not imported (' + what + '): ' + e.message); notice(LCD.bad12(), 6); return; }
+    var BLK = SP1200.BLK, c = catalog(), has = seq ? any(drive.img, 12 * BLK, 12 * BLK + 0x9100) : any(drive.img, 23 * BLK, 23 * BLK + 974);
+    var go = function () {
+      if (busy(performance.now())) { info('file ' + name + ' not imported: the SP-1200 is using the drive'); return; }
+      var res = imp();
+      keepPrev('the import of ' + name);
+      setDisk(res.img, true, '');
+      if (seq) {
+        info('file ' + name + ' imported (' + what + ') into the sequences, blocks 12-22: ' + res.segs + ' segment' + (res.segs === 1 ? '' : 's') + ', ' + res.songs + ' song' + (res.songs === 1 ? '' : 's') + ' (' +
+          res.seqBytes + ' bytes of segments, ' + res.songBytes + ' of songs)' + (res.up ? '; a file from a standard SP-12 (memory to ' + h4(res.top) +
+          'h): its songs moved to the top of memory and ' + SP12.hex([res.up]) + 'h added to the high byte of ' + res.moved + ' song pointers, as E-mu\'s boot ROM does' : '') +
+          '; the sounds unchanged; the disk is in no file yet (SAVE)');
+        notice(LCD.seqIn(res.segs, res.songs), 6);
+        announce('Sequences imported.');
+      } else {
+        info('file ' + name + ' imported (' + what + ') into the sounds, block 23 and banks 0, 1, 6, 7: ' + res.sounds.length + ' sound' + (res.sounds.length === 1 ? '' : 's') +
+          (res.left.length ? ', ' + res.left.length + ' left out' : '') + '; the sequences unchanged; the disk is in no file yet (SAVE)');
+        res.sounds.forEach(function (x) {
+          info('  sound ' + (x.n + 1) + ' (pad ' + sp12Pad(x.n) + ' on the SP-12): named ' + x.pad + ', bank ' + x.bank + ', ' + x.seconds.toFixed(2) + ' s');
+        });
+        res.left.forEach(function (x) {
+          info('  sound ' + (x.n + 1) + ' (pad ' + sp12Pad(x.n) + ' on the SP-12): LEFT OUT, ' + x.why + ' (' + x.seconds.toFixed(2) + ' s)');
+        });
+        if (res.dropped.length) info('  not carried: the file\'s bank ' + res.dropped.map(function (x) { return x.bank + ' (' + x.blocks + ' blocks)'; }).join(', bank '));
+        var t = SP1200File.ramOf(res.img);
+        info('  the SP-1200\'s own values: every sound named by its pad, as the SP-1200 names an unnamed sound (D1-D8 = sounds 1-8 ... A1-A8 = ' +
+          'sounds 25-32); last sampled: none (FFh, as E-mu\'s boot ROM sets it); bank 0 / 1 free pointers ' + h4(t[0x6C74] | t[0x6C75] << 8) + 'h / ' +
+          h4(t[0x6C76] | t[0x6C77] << 8) + 'h (the highest end of each bank\'s sounds)');
+        notice(LCD.sndIn(res.sounds.length, res.left.length), 6);
+        announce('Sounds imported.');
+      }
+    };
+    if (has) ask('The disk holds ' + (seq ? 'sequences (' + c.segsListed + ' segment' + (c.segsListed === 1 ? '' : 's') + ')' : 'sounds (' + c.sndsListed + ')') +
+      (st.unsaved ? ' that are in no file yet' : '') + '. Replace them with the ' + (seq ? 'sequences' : 'sounds') + ' in ' + name + '?', 'Replace').then(function (y) { if (y) go(); });
+    else go();
+  }
+  $('f-disk').onchange = function () {
+    var f = this.files[0]; if (!f) return;
+    var r = new FileReader();
+    r.onload = function () { loadBytes(new Uint8Array(r.result), f.name); };
+    r.readAsArrayBuffer(f); this.value = '';
+  };
+  // SAVE: the browser's "Save as" dialog where it has one, else a download. Session 1.121 (owner): a choice first,
+  // .sp1200 (the default) or HFE (data disk, no OS): the same blocks 12-135 written into a blank formatted SP-1200 disk
+  // (hfe1200; blocks 0-11 and 136-159 00h, block 22 bytes 0500h-0DFFh 00h, as in the .sp1200 file). The page never
+  // writes the OS: Software Rev 1.3 is released as its own HFE boot disk.
+  var SP1200_TYPE = { description: 'SP-1200 MIDI Disk (.sp1200)', accept: { 'application/x-sp1200': ['.sp1200'] }, mime: 'application/octet-stream', only: true };
+  var HFE_TYPE = { description: 'HFE floppy image, SP-1200 data disk (.hfe)', accept: { 'application/x-hfe': ['.hfe'] }, mime: 'application/octet-stream', only: true };
+  var saveResolve = null;
+  function askSave() {
+    return new Promise(function (res) {
+      saveResolve = res;
+      var d = $('dlg-save');
+      if (d.open) d.close();
+      try { d.showModal(); } catch (e) { info('the Save choice shown without a modal dialog: ' + e.message); d.setAttribute('open', ''); }
+      $('k-save-sp').focus();
+    });
+  }
+  function closeSave(v) { var d = $('dlg-save'); if (d.open) d.close(); if (saveResolve) { var r = saveResolve; saveResolve = null; r(v); } }
+  $('k-save-sp').onclick = function () { closeSave('sp1200'); };
+  $('k-save-hfe').onclick = function () { closeSave('hfe'); };
+  $('k-save-no').onclick = function () { closeSave(null); };
+  $('dlg-save').addEventListener('cancel', function () { closeSave(null); });
+  function saveFile(name, data, type) {
+    type = type || SP1200_TYPE;
+    if (typeof window.showSaveFilePicker !== 'function') { download(name, data, type.mime); return Promise.resolve('download'); }
+    var picker;
+    try {
+      picker = window.showSaveFilePicker({ suggestedName: name, types: [{ description: type.description, accept: type.accept }], excludeAcceptAllOption: !!type.only });
+    } catch (e) { picker = Promise.reject(e); }
+    return picker.then(function (h) { return h.createWritable(); })
+      .then(function (w) { return w.write(data).then(function () { return w.close(); }); })
+      .then(function () { return 'saved'; }, function (e) {
+        if (e && e.name === 'AbortError') return 'cancel';
+        info('the Save dialog failed (' + (e && e.name ? e.name + ': ' : '') + (e && e.message || e) + '): ' + name + ' is downloaded instead');
+        download(name, data, type.mime);
+        return 'download';
+      });
+  }
+  function saveAs(kind) {
+    var ver = st.ver, hfe = kind === 'hfe', file = SP1200File.write(drive.img), name = fileName(), data = file;
+    if (hfe) { name = name.replace(/\.sp1200$/, '.hfe'); data = SP1200HFE.write(SP1200File.read(file).img); }
+    return saveFile(name, data, hfe ? HFE_TYPE : SP1200_TYPE).then(function (how) {
+      if (how === 'cancel') { info('SAVE cancelled: nothing saved'); notice(LCD.saveCancelled()); return how; }
+      if (st.ver === ver) { st.unsaved = false; st.name = name.replace(/\.(sp1200|hfe)$/, ''); st.dirty = true; }
+      var by = how === 'saved' ? 'Save dialog' : 'download';
+      if (hfe) {
+        notice(LCD.savedHfe()); announce('The disk was saved as an HFE data disk.');
+        info('the disk saved as an HFE data disk, no OS (' + by + '): ' + name + ', ' + data.length + ' bytes: blocks 12-135 written into a blank ' +
+          'formatted SP-1200 disk (blocks 0-11 and 136-159 00h, block 22 bytes 0500h-0DFFh 00h), every block with its CRC; for an HxC, or a Gotek ' +
+          'with FlashFloppy or HxC firmware; the SP-1200 loads it, it does not boot from it');
+      } else {
+        notice(LCD.savedFile()); announce('The disk was saved to a file.');
+        info('the disk saved to a file (' + by + '): ' + name + ', blocks 12-135, ' + data.length + ' bytes');
+      }
+      return how;
+    });
+  }
+  $('k-save').onclick = function () {
+    dismiss();
+    if (isEmpty(drive.img)) { notice(LCD.nothing()); return; }
+    askSave().then(function (kind) {
+      if (!kind) { info('SAVE cancelled: nothing saved'); notice(LCD.saveCancelled()); return; }
+      saveAs(kind);
+    });
+  };
+  $('k-cat').onclick = function () {
+    dismiss(); st.notice = null; st.catOpen = !st.catOpen;
+    $('catalog').hidden = !st.catOpen; this.setAttribute('aria-expanded', String(st.catOpen));
+    if (st.catOpen) { renderCatalog(); notice(LCD.catalog(catalog()), 4); $('catalog').scrollIntoView({ block: 'nearest' }); }
+  };
+  $('k-log').onclick = function () {
+    dismiss(); st.logOpen = !st.logOpen;
+    $('logsec').hidden = !st.logOpen; this.setAttribute('aria-expanded', String(st.logOpen));
+    if (st.logOpen) { rebuildLog(); $('logsec').scrollIntoView({ block: 'nearest' }); }
+  };
+  $('k-cat-close').onclick = function () { if (st.catOpen) { $('k-cat').click(); $('k-cat').focus({ preventScroll: true }); } };
+  $('k-log-close').onclick = function () { if (st.logOpen) { $('k-log').click(); $('k-log').focus({ preventScroll: true }); } };
+  $('k-undo').onclick = function () {
+    if (!st.prev || busy(performance.now())) return;
+    dismiss();
+    var p = st.prev;
+    st.prev = { img: new Uint8Array(drive.img), unsaved: st.unsaved, name: st.name, at: Date.now(), why: 'UNDO' }; st.prevDirty = true;
+    setDisk(p.img, p.unsaved, p.name);
+    info('UNDO: the disk is back as it was before ' + (p.why || 'it was replaced') + '; what it held is now the previous disk (UNDO again swaps back)');
+    notice(LCD.undone(catalog()));
+  };
+
+  // ------------------------------------------------------------------------------------------- set-up keys
+  $('k-connect').onclick = function () { st.screen = null; connect(); };
+  $('k-help').onclick = function () {
+    var d = $('dlg-help');
+    try { d.showModal(); } catch (e) { d.setAttribute('open', ''); }
+    $('k-help-close').focus({ preventScroll: true });
+    d.querySelector('.sec-body').scrollTop = 0;
+  };
+  $('k-help-close').onclick = function () { $('dlg-help').close(); };
+  document.addEventListener('keydown', function (e) { if ((e.key === 'Escape' || e.key === 'Esc') && $('dlg-help').open) e.preventDefault(); }, true);
+  $('dlg-help').addEventListener('cancel', function (e) { e.preventDefault(); });
+
+  // ------------------------------------------------------------------------------------------- the catalog
+  function renderCatalog() {
+    var c = catalog(), body = $('cat-body');
+    st.catShown = st.ver;
+    body.textContent = '';
+    var sum = el('p', 'cat-sum');
+    if (c.empty) { sum.textContent = 'The disk is empty.'; body.appendChild(sum); return; }
+    sum.innerHTML = '';
+    sum.appendChild(el('b', '', c.segsListed + (c.segsListed === 1 ? ' segment' : ' segments')));
+    sum.appendChild(document.createTextNode(' and '));
+    sum.appendChild(el('b', '', c.sndsListed + (c.sndsListed === 1 ? ' sound' : ' sounds')));
+    sum.appendChild(document.createTextNode(' (' + c.seconds.toFixed(2) + ' s of sound), as the SP-1200\'s catalogs list them' +
+      (st.name ? '; from ' + st.name : '') + '.'));
+    body.appendChild(sum);
+    var cols = el('div', 'cat-cols');
+    var left = el('div'); left.appendChild(el('h3', 'cat-h3', 'Segments (Catalog Sequences)'));
+    var g = el('div', 'grid100');
+    c.segs.forEach(function (x) {
+      var s = el('span', (x.listed ? 'on' : '') + (x.listed !== x.data ? ' odd' : ''), SP1200Cat.two(x.n));
+      s.title = 'Segment ' + SP1200Cat.two(x.n) + ': ' + (x.listed && x.data ? 'listed' + (x.bytes ? ', about ' + x.bytes + ' bytes' : '') :
+        x.listed ? 'listed by the SP-1200\'s catalog, but empty (its address ' + x.addr.toString(16).toUpperCase() + 'h has high byte 0)' :
+        x.data ? 'holds data the SP-1200\'s catalog does not list (address low byte 0)' : 'empty');
+      g.appendChild(s);
+    });
+    left.appendChild(g);
+    if (c.odd.length) left.appendChild(el('p', 'cat-note', 'Ringed: ' + c.odd.map(SP1200Cat.two).join(', ') +
+      '. The SP-1200 lists a segment by the low byte of its address but uses it by the high byte; these disagree (empty, yet listed).'));
+    cols.appendChild(left);
+    var right = el('div'); right.appendChild(el('h3', 'cat-h3', 'Sounds (Catalog Sounds)'));
+    var tab = el('table', 'snd-tab'), hr = el('tr');
+    ['No.', 'Catalog', 'Name', 'Bank', 'Seconds'].forEach(function (h) { hr.appendChild(el('th', '', h)); });
+    tab.appendChild(hr);
+    c.sounds.forEach(function (x) {
+      if (!x.listed) return;
+      var r = el('tr');
+      r.appendChild(el('td', 'num', String(x.n + 1)));
+      r.appendChild(el('td', 'cn', x.short));
+      r.appendChild(el('td', 'cn', x.name));
+      r.appendChild(el('td', 'num', String(x.bank)));
+      r.appendChild(el('td', 'num', x.seconds.toFixed(2)));
+      tab.appendChild(r);
+    });
+    if (c.sndsListed) right.appendChild(tab); else right.appendChild(el('p', 'cat-note', 'No sounds.'));
+    right.appendChild(el('p', 'cat-note', 'No.: the sound\'s place in the SP-1200\'s list (1-32). Catalog: the short name the SP-1200\'s ' +
+      'Catalog Sounds shows. Bank: the sound memory bank its samples are in.'));
+    cols.appendChild(right);
+    body.appendChild(cols);
+  }
+
+  // ------------------------------------------------------------------------------------------- log
+  function shortHex(b) {
+    if (!b) return '';
+    if (b.length <= 24) return SP12.hex(b);
+    return SP12.hex(b, 0, 12) + ' ... ' + SP12.hex(b, b.length - 4) + '  (' + b.length + ' bytes)';
+  }
+  function lineOf(e, full) {
+    var h = e.bytes ? (full ? SP12.hex(e.bytes) : shortHex(e.bytes)) : '';
+    return '+' + ms(e.t).padStart(10) + ' ms  ' + (e.dir + '    ').slice(0, 5) + (h ? h + '   ' : '') + e.text;
+  }
+  function flushLog() {
+    if (!viewQueue.length) return;
+    var box = $('log'), frag = document.createDocumentFragment();
+    viewQueue.forEach(function (e) { var d = el('div', e.dir); d.textContent = lineOf(e, false); frag.appendChild(d); });
+    viewQueue = [];
+    var atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+    box.appendChild(frag);
+    while (box.childNodes.length > VIEW_MAX) box.removeChild(box.firstChild);
+    if (atEnd) box.scrollTop = box.scrollHeight;
+  }
+  function rebuildLog() { $('log').textContent = ''; viewQueue = entries.slice(-VIEW_MAX); flushLog(); var box = $('log'); box.scrollTop = box.scrollHeight; }
+  function logText() {
+    var c = catalog();
+    var head = ['SP-1200 MIDI Disk ' + PAGE_VERSION + ' log, ' + new Date().toISOString(),
+      'Browser: ' + navigator.userAgent,
+      'MIDI in: ' + (input ? input.name + ' (' + (input.manufacturer || '?') + ')' : 'none') + '; MIDI out: ' + (output ? output.name + ' (' + (output.manufacturer || '?') + ')' : 'none'),
+      'Drive: SP-1200 OS 1.3 ' + drive.counts.status + ' functions (reads ' + drive.counts.reads + ', blocks sent ' + drive.counts.slices + ', writes ' +
+        drive.counts.writes + ', unexpected ' + drive.counts.unexpected + '); not answered (no "1200" tag) ' + drive.counts.plain,
+      'Disk: ' + (c.empty ? 'empty' : c.segsListed + ' segments, ' + c.sndsListed + ' sounds') + (st.name ? ', from ' + st.name : '') + (st.unsaved ? ', in no file' : ''), ''];
+    return head.concat(entries.map(function (e) { return lineOf(e, true); })).join('\n') + '\n';
+  }
+  function stamp() { return new Date().toISOString().replace(/[-:]/g, '').replace('T', '_').slice(0, 15); }
+  $('k-log-save').onclick = function () { download('sp1200_midi_log_' + stamp() + '.txt', logText(), 'text/plain'); };
+  $('k-log-copy').onclick = function () {
+    var txt = logText();
+    var fallback = function () {
+      var ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select();
+      var ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      ta.remove(); notice(ok ? LCD.copied() : LCD.copyFail());
+    };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(txt).then(function () { notice(LCD.copied()); }, fallback);
+    else fallback();
+  };
+  $('k-log-clear').onclick = function () { entries = []; viewQueue = []; $('log').textContent = ''; notice(LCD.logCleared(), 3); };
+
+  // ------------------------------------------------------------------------------------------- leaving the page
+  window.addEventListener('beforeunload', function (e) {
+    if (busy(performance.now()) || (st.unsaved && !isEmpty(drive.img))) { e.preventDefault(); e.returnValue = ''; return ''; }
+  });
+  setInterval(function () {
+    var n = 'Browser storage is off: save the disk to a file before you close the page.';
+    if ($('disk-note').hidden !== st.storage) { $('disk-note').hidden = st.storage; $('disk-note').textContent = st.storage ? '' : n; }
+  }, 250);
+
+  // ------------------------------------------------------------------------------------------- start
+  info('SP-1200 MIDI Disk ' + PAGE_VERSION + ' opened');
+  try { window.localStorage.removeItem(OLD_PROTECT); } catch (e) { /* storage blocked: nothing kept */ }
+  openDb().then(function (db) {
+    DB = db;
+    if (!db) { st.storage = false; notice(LCD.storageOff(), 6); info('browser storage not available: the disk is kept only while the page is open'); return; }
+    return dbGet(['disk', 'prev']).then(restore);
+  });
+  if (navigator.permissions && navigator.requestMIDIAccess) {
+    try {
+      navigator.permissions.query({ name: 'midi', sysex: true }).then(function (p) { if (p.state === 'granted' && st.midi === 'off') connect(); }, function () {});
+    } catch (e) { /* no permission query: wait for CONNECT */ }
+  }
+  frame();
+  setInterval(frame, 50);
+
+  // For the tests only: reach the drive and the page state; nothing here sends MIDI.
+  window.SP1200PAGE = {
+    drive: drive, import12: import12, st: st, receive: onMessage, lcd: function () { return shown.slice(); }, frame: frame,
+    loadBytes: loadBytes, setDisk: setDisk, catalog: catalog, render: renderCatalog, saveFile: saveFile, saveAs: saveAs, fileName: fileName,
+    setOutput: function (o) { output = o; }, setInput: function (i) { input = i; },
+    midiOn: function (ins, outs) { access = { inputs: ins, outputs: outs }; st.midi = 'on'; },
+    entries: function () { return entries; }, logText: function () { return logText(); }, screenNow: screenNow
+  };
+})();
+</script>
+</body>
+</html>
